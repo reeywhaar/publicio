@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- maximum-scale: fields are 14px, and iOS Safari zooms into one under 16px on focus.
+         It still lets a person pinch to zoom. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1"
+    />
+    <!-- Two, or the browser chrome disagrees with the page in one of the two modes. -->
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: light)"
+      content="#ffffff"
+    />
+    <meta
+      name="theme-color"
+      media="(prefers-color-scheme: dark)"
+      content="#202226"
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>publicio</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/islands/login/main.tsx"></script>
+  </body>
+</html>

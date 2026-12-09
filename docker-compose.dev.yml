@@ -1,0 +1,40 @@
+# publicio, built from this checkout, against a stand-in for Instagram. What it keeps, its users,
+# sign-ins, accounts, pictures and posts, is in private/demo/data from one run to the next. See
+# dev/README.md.
+#
+#   ./scripts/run_dev.sh
+name: publicio-dev
+
+services:
+  # Instagram's sign-in, tokens and publishing, in memory. A browser is sent to it to connect an
+  # account, on DEV_INSTAGRAM_PORT; publicio reaches it on this network. It fetches each picture
+  # from publicio here rather than from the address the browser uses.
+  instagram:
+    image: publicio-dev/instagram
+    build:
+      context: .
+      dockerfile: dev/instagram/Dockerfile
+    command: ["-addr", ":80", "-pictures", "http://publicio"]
+    ports:
+      - "${DEV_INSTAGRAM_PORT:-8091}:80"
+    networks: [dev]
+
+  publicio:
+    image: publicio-dev/publicio
+    build:
+      context: .
+    depends_on: [instagram]
+    environment:
+      PUBLICIO_PUBLIC_URL: ${DEV_URL:-http://localhost:${DEV_PORT:-8080}}
+      PUBLICIO_LOG_LEVEL: debug
+      PUBLICIO_INSTAGRAM_STAND_IN: http://instagram
+      PUBLICIO_INSTAGRAM_STAND_IN_SIGN_IN: http://localhost:${DEV_INSTAGRAM_PORT:-8091}
+    volumes:
+      # The database and the pictures, beside the checkout, in what is not the repository's.
+      - ./private/demo/data:/data
+    ports:
+      - "${DEV_PORT:-8080}:80"
+    networks: [dev]
+
+networks:
+  dev:

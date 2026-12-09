@@ -1,0 +1,1379 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "publicio",
+    "version": "1",
+    "description": "Write posts, upload their pictures, and queue them to be published to Instagram now or at a time set ahead, as JSON:API 1.1.\n\nAuthenticate with an API token from Settings in the interface: `Authorization: Bearer pio_…`. A token acts as the user who made it. A read token takes every route whose `x-publicio-scope` is `read`; a write token, every route. Send and accept `application/vnd.api+json`, but for a picture, which is sent as itself. Times are Unix seconds, 0 for none."
+  },
+  "servers": [
+    {
+      "url": "{{base}}"
+    }
+  ],
+  "security": [
+    {
+      "token": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "platforms"
+    },
+    {
+      "name": "accounts"
+    },
+    {
+      "name": "media",
+      "description": "Pictures"
+    },
+    {
+      "name": "posts"
+    }
+  ],
+  "paths": {
+    "/api/v1/platforms": {
+      "get": {
+        "operationId": "listPlatforms",
+        "summary": "What each platform takes: its kinds of post, and the limits of each",
+        "tags": [
+          "platforms"
+        ],
+        "x-publicio-scope": "read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Platform"
+                      }
+                    },
+                    "links": {
+                      "$ref": "#/components/schemas/Links"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "summary": "The accounts posts go to",
+        "tags": [
+          "accounts"
+        ],
+        "x-publicio-scope": "read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Account"
+                      }
+                    },
+                    "links": {
+                      "$ref": "#/components/schemas/Links"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{id}": {
+      "get": {
+        "operationId": "getAccount",
+        "summary": "One account, with how many posts it has in each status in meta.posts",
+        "tags": [
+          "accounts"
+        ],
+        "x-publicio-scope": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Account"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "posts": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/media": {
+      "post": {
+        "operationId": "uploadMedia",
+        "summary": "Upload a picture",
+        "description": "The picture itself is the body, its type the Content-Type: the one route whose body is not a JSON:API document. It is kept as a JPEG at most 1440 pixels wide, turned as its EXIF says, without its metadata; width and height are as kept. One no post has is deleted a day after it was uploaded.",
+        "tags": [
+          "media"
+        ],
+        "x-publicio-scope": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Kept. Location is its address here.",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Media"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{id}": {
+      "get": {
+        "operationId": "getMedia",
+        "summary": "One picture",
+        "tags": [
+          "media"
+        ],
+        "x-publicio-scope": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Media"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/posts": {
+      "get": {
+        "operationId": "listPosts",
+        "summary": "Posts: queued and publishing ones soonest first, then the rest latest first",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "read",
+        "parameters": [
+          {
+            "name": "filter[status]",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Statuses, separated by commas: draft, queued, publishing, published, failed",
+            "example": "queued,publishing"
+          },
+          {
+            "name": "filter[account]",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filter[tag]",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "A tag the posts have, any case",
+            "example": "spring sale"
+          },
+          {
+            "name": "page[size]",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "page[offset]",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The posts. links.next is the page after, where there is one.",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Post"
+                      }
+                    },
+                    "links": {
+                      "$ref": "#/components/schemas/Links"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "description": "How many posts the filter matches"
+                        },
+                        "totals": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          },
+                          "description": "How many posts the filter matches in each status, whatever statuses it names"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPost",
+        "summary": "Write a post",
+        "description": "A draft unless attributes.status says queued; a queued post goes at publishAt, or at once without it, and is checked as its platform would check it first: 422 not_publishable otherwise, an error for each reason.",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/vnd.api+json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/PostCreate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Written. Location is its address here.",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Post"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/NotPublishable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/posts/{id}": {
+      "get": {
+        "operationId": "getPost",
+        "summary": "One post",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PostId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Post"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updatePost",
+        "summary": "Change a draft, a queued post or a failed one, or any post's tags",
+        "description": "What the document names changes, and nothing else. Queuing a failed post tries it again; one failed takes a status. A post being published, or published, is 409, unless the document names its tags and nothing else: tags go to no platform, and any post takes them.",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PostId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/vnd.api+json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/PostUpdate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Post"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "$ref": "#/components/responses/NotPublishable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePost",
+        "summary": "Delete a post from here",
+        "description": "One published stays on its platform. Not while it is being published: 409.",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PostId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API token, pio_…, from Settings, or an agent access link's"
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      },
+      "PostId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Eight characters of Crockford's base32, as `8qw4tz9k`; read whatever its case, with hyphens and spaces left out, and O, I and L as 0, 1 and 1",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z -]+$",
+          "examples": [
+            "8qw4tz9k"
+          ]
+        }
+      }
+    },
+    "responses": {
+      "Invalid": {
+        "description": "Something in the request is not what is asked for: the message says what. Errors carry the code invalid.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "No token, or one that was never issued, was revoked, or has expired. Errors carry the code unauthenticated.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "A read token, asked to change something. Errors carry the code forbidden.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such resource. Errors carry the code not_found.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "NotAcceptable": {
+        "description": "An Accept naming JSON:API's media type only with parameters it does not allow. Errors carry the code not_acceptable.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "A post being published or published already, or a resource of another type than the route's. Errors carry the code conflict.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "A picture over 40 MB, or a document over 1 MB. Errors carry the code body_too_large.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "A body not in JSON:API's media type, or a picture that is not an image. Errors carry the code unsupported_media_type.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "NotPublishable": {
+        "description": "A queued post its platform would refuse: one error for each reason, in detail. Errors carry the code not_publishable.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many refused tokens from one address. Wait a minute. Errors carry the code rate_limited.",
+        "content": {
+          "application/vnd.api+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorDocument"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "JsonApi": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "const": "1.1"
+          }
+        }
+      },
+      "Links": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "unauthenticated",
+              "forbidden",
+              "not_found",
+              "not_acceptable",
+              "conflict",
+              "body_too_large",
+              "unsupported_media_type",
+              "not_publishable",
+              "rate_limited",
+              "internal"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "For a person; may change. The code is the contract."
+          }
+        }
+      },
+      "ErrorDocument": {
+        "type": "object",
+        "required": [
+          "errors"
+        ],
+        "properties": {
+          "jsonapi": {
+            "$ref": "#/components/schemas/JsonApi"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Person": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountIdentifier": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "type": {
+            "const": "accounts"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "Platform": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "platforms"
+          },
+          "id": {
+            "type": "string",
+            "examples": [
+              "instagram"
+            ]
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "configured": {
+                "type": "boolean",
+                "description": "Whether accounts can be connected to it here"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "Whether it can be published yet"
+                    }
+                  }
+                }
+              },
+              "limits": {
+                "type": "object",
+                "description": "By kind",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "caption": {
+                      "type": "integer"
+                    },
+                    "hashtags": {
+                      "type": "integer"
+                    },
+                    "mentions": {
+                      "type": "integer"
+                    },
+                    "altText": {
+                      "type": "integer"
+                    },
+                    "mediaMin": {
+                      "type": "integer"
+                    },
+                    "mediaMax": {
+                      "type": "integer"
+                    },
+                    "ratioMin": {
+                      "type": "number",
+                      "description": "Width over height"
+                    },
+                    "ratioMax": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "links": {
+            "$ref": "#/components/schemas/Links"
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "accounts"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "platform": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "picture": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "connected",
+                  "expired",
+                  "broken",
+                  "disconnected"
+                ],
+                "description": "Only a connected account is published to; the rest are connected again in the interface"
+              },
+              "problem": {
+                "type": "string"
+              },
+              "tokenExpires": {
+                "type": "integer",
+                "description": "When its token runs out, Unix seconds; 0 for never"
+              },
+              "connected": {
+                "type": "integer"
+              },
+              "connectedBy": {
+                "$ref": "#/components/schemas/Person"
+              }
+            }
+          },
+          "links": {
+            "$ref": "#/components/schemas/Links"
+          }
+        }
+      },
+      "Media": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "media"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Public: where platforms fetch it from"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "created": {
+                "type": "integer"
+              }
+            }
+          },
+          "links": {
+            "$ref": "#/components/schemas/Links"
+          }
+        }
+      },
+      "Post": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "posts"
+          },
+          "id": {
+            "type": "string",
+            "description": "Eight characters of Crockford's base32, for a person or an agent to type and name the post by",
+            "examples": [
+              "8qw4tz9k"
+            ]
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "queued",
+                  "publishing",
+                  "published",
+                  "failed"
+                ]
+              },
+              "publishAt": {
+                "type": "integer"
+              },
+              "retryAt": {
+                "type": "integer",
+                "description": "A queued post held back after an attempt that may work later, until then"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "author": {
+                "$ref": "#/components/schemas/Person"
+              },
+              "created": {
+                "type": "integer"
+              },
+              "updated": {
+                "type": "integer"
+              },
+              "published": {
+                "type": "integer"
+              },
+              "permalink": {
+                "type": "string",
+                "description": "The post on its platform, once published"
+              },
+              "error": {
+                "type": "string",
+                "description": "Why the last attempt did not go through"
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "alt": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "width": {
+                      "type": "integer"
+                    },
+                    "height": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ties the post to others, in the order written: the same tag on a post and its twin on another platform. Lowercase"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What keeps it from being published now"
+              }
+            }
+          },
+          "relationships": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/AccountIdentifier"
+                  }
+                }
+              }
+            }
+          },
+          "links": {
+            "$ref": "#/components/schemas/Links"
+          }
+        }
+      },
+      "PostCreate": {
+        "type": "object",
+        "required": [
+          "type",
+          "relationships"
+        ],
+        "properties": {
+          "type": {
+            "const": "posts"
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "default": "post",
+                "description": "One of the platform's kinds that is available"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "queued"
+                ]
+              },
+              "publishAt": {
+                "type": "integer",
+                "description": "When a queued post is published, Unix seconds; 0 for at once"
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "A picture's id, from POST /api/v1/media"
+                    },
+                    "alt": {
+                      "type": "string",
+                      "description": "Its description, read out to people who cannot see it; up to 1,000 characters"
+                    }
+                  }
+                },
+                "description": "The pictures, in the order they are published; two or more are a carousel"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 50
+                },
+                "maxItems": 20,
+                "description": "Ties the post to others: the same tag on a post and its twin on another platform. Kept lowercase, once each, its spaces tidied; a tag has no comma"
+              }
+            },
+            "additionalProperties": false
+          },
+          "relationships": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/AccountIdentifier"
+                  }
+                }
+              }
+            },
+            "required": [
+              "account"
+            ]
+          }
+        }
+      },
+      "PostUpdate": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "type": {
+            "const": "posts"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "default": "post",
+                "description": "One of the platform's kinds that is available"
+              },
+              "caption": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "queued"
+                ]
+              },
+              "publishAt": {
+                "type": "integer",
+                "description": "When a queued post is published, Unix seconds; 0 for at once"
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "A picture's id, from POST /api/v1/media"
+                    },
+                    "alt": {
+                      "type": "string",
+                      "description": "Its description, read out to people who cannot see it; up to 1,000 characters"
+                    }
+                  }
+                },
+                "description": "The pictures, in the order they are published; two or more are a carousel"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 50
+                },
+                "maxItems": 20,
+                "description": "Ties the post to others: the same tag on a post and its twin on another platform. Kept lowercase, once each, its spaces tidied; a tag has no comma"
+              }
+            },
+            "additionalProperties": false
+          },
+          "relationships": {
+            "type": "object",
+            "properties": {
+              "account": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/AccountIdentifier"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

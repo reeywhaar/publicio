@@ -1,0 +1,431 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"publicio/internal/ids"
+	"publicio/internal/instagram"
+	"publicio/internal/media"
+	"publicio/internal/publish"
+	"publicio/internal/store"
+)
+
+// The interface's routes for pictures and posts: the same as /api/v1's, in the interface's
+// shape, and taken with its session only.
+
+// mediaOut is a picture as the API says it: where it is, and its size.
+func (s *Server) mediaOut(m store.Media) map[string]any {
+	return map[string]any{
+		"id":      m.ID,
+		"url":     publish.MediaURL(s.base(), m.ID),
+		"width":   m.Width,
+		"height":  m.Height,
+		"bytes":   m.Bytes,
+		"created": m.CreatedAt.Unix(),
+	}
+}
+
+var (
+	errNotPicture = errors.New("Send the picture itself as the body, with its type as the Content-Type: image/jpeg, image/png, image/webp or image/gif.")
+	errTooLarge   = errors.New("A picture is at most 40 MB.")
+)
+
+// takePicture keeps a picture sent as itself, its type the Content-Type, as a JPEG.
+func (s *Server) takePicture(w http.ResponseWriter, r *http.Request) (store.Media, error) {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "image/") {
+		return store.Media{}, errNotPicture
+	}
+	m, err := s.media.Add(r.Context(), callerOf(r).user.ID, http.MaxBytesReader(w, r.Body, media.UploadMax+1))
+	var over *http.MaxBytesError
+	if errors.As(err, &over) {
+		return store.Media{}, errTooLarge
+	}
+	if err == nil {
+		s.log.Info("picture uploaded", "media", m.ID, "width", m.Width, "height", m.Height, "user", callerOf(r).user.ID)
+	}
+	return m, err
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	m, err := s.takePicture(w, r)
+	switch {
+	case errors.Is(err, errNotPicture):
+		refuse(w, http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, err.Error())
+	case errors.Is(err, errTooLarge):
+		refuse(w, http.StatusRequestEntityTooLarge, CodeBodyTooLarge, err.Error())
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		writeJSON(w, http.StatusCreated, map[string]any{"media": s.mediaOut(m)})
+	}
+}
+
+func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
+	m, err := s.store.GetMedia(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"media": s.mediaOut(m)})
+}
+
+// serveMedia is a picture, to anybody with its address: Instagram fetches it without signing in.
+func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
+	id, ok := strings.CutSuffix(r.PathValue("file"), ".jpg")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.media.Serve(w, r, id)
+}
+
+// lookups are what a post or an account names, read once for a whole answer: every account by
+// id, and every user's username.
+type lookups struct {
+	accounts map[int64]store.Account
+	person   func(int64) map[string]any
+}
+
+func (s *Server) lookups(ctx context.Context) (lookups, error) {
+	list, err := s.store.Accounts(ctx)
+	if err != nil {
+		return lookups{}, err
+	}
+	l := lookups{accounts: make(map[int64]store.Account, len(list))}
+	for _, a := range list {
+		l.accounts[a.ID] = a
+	}
+	l.person, err = s.people(ctx)
+	return l, err
+}
+
+// postOut is a post as the interface says it, with what keeps it from being published.
+func (s *Server) postOut(p store.Post, l lookups) map[string]any {
+	a := l.accounts[p.AccountID]
+	pics := make([]map[string]any, len(p.Media))
+	for i, m := range p.Media {
+		out := s.mediaOut(m.Media)
+		out["alt"] = m.AltText
+		pics[i] = out
+	}
+	return map[string]any{
+		"id": p.ID,
+		"account": map[string]any{
+			"id": a.ID, "platform": a.Platform, "username": a.Username, "picture": a.PictureURL,
+			"state": a.State(s.store.Now()),
+		},
+		"kind":      p.Kind,
+		"caption":   p.Caption,
+		"status":    p.Status,
+		"publishAt": unixOr0(p.PublishAt),
+		"retryAt":   unixOr0(p.RetryAt),
+		"attempts":  p.Attempts,
+		"author":    l.person(p.AuthorID),
+		"created":   p.CreatedAt.Unix(),
+		"updated":   p.UpdatedAt.Unix(),
+		"published": unixOr0(p.PublishedAt),
+		"permalink": p.Permalink,
+		"error":     p.Error,
+		"media":     pics,
+		"tags":      p.Tags,
+		"problems":  s.standing(p, a),
+	}
+}
+
+// standing is what keeps a post from being published now, none for one that is out or going.
+func (s *Server) standing(p store.Post, a store.Account) []string {
+	if p.Status == store.StatusPublished || p.Status == store.StatusPublishing {
+		return []string{}
+	}
+	return problems(a, p, s.store.Now())
+}
+
+// problems is everything that keeps a post from being published: its account, and what its
+// platform takes.
+func problems(a store.Account, p store.Post, now time.Time) []string {
+	out := []string{}
+	if st := a.State(now); st != store.AccountConnected {
+		out = append(out, "@"+a.Username+" needs connecting again under Accounts.")
+	}
+	if a.Platform == store.PlatformInstagram {
+		pics := make([]instagram.Picture, len(p.Media))
+		for i, m := range p.Media {
+			pics[i] = instagram.Picture{Width: m.Width, Height: m.Height, AltText: m.AltText}
+		}
+		out = append(out, instagram.Check(p.Kind, p.Caption, pics)...)
+	}
+	return out
+}
+
+// postQuery is which posts to list: statuses separated by commas, an account, a tag, and a page.
+func postQuery(status, account, tag, limit, offset string) (store.PostQuery, error) {
+	q := store.PostQuery{Tag: tag, Limit: 50}
+	if status != "" {
+		for _, st := range strings.Split(status, ",") {
+			if !slices.Contains(store.Statuses, st) {
+				return q, store.Invalid("A status is draft, queued, publishing, published or failed.")
+			}
+			q.Statuses = append(q.Statuses, st)
+		}
+	}
+	for _, v := range []struct {
+		raw   string
+		into  *int
+		least int
+	}{{limit, &q.Limit, 1}, {offset, &q.Offset, 0}} {
+		if v.raw == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v.raw)
+		if err != nil || n < v.least || (v.into == &q.Limit && n > 200) {
+			return q, store.Invalid("A page is 1 to 200 posts, from an offset of 0 or more.")
+		}
+		*v.into = n
+	}
+	if account != "" {
+		id, err := strconv.ParseInt(account, 10, 64)
+		if err != nil {
+			return q, store.Invalid("An account is its id, a number.")
+		}
+		q.AccountID = id
+	}
+	return q, nil
+}
+
+func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
+	v := r.URL.Query()
+	q, err := postQuery(v.Get("status"), v.Get("account"), v.Get("tag"), v.Get("limit"), v.Get("offset"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	posts, total, err := s.store.Posts(r.Context(), q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	totals, err := s.store.PostTotals(r.Context(), q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	l, err := s.lookups(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]map[string]any, len(posts))
+	for i, p := range posts {
+		out[i] = s.postOut(p, l)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"posts": out, "total": total, "totals": totals})
+}
+
+// postID is the {id} of a post's route, read as somebody may have typed it, or a refusal saying
+// it is not one.
+func postID(r *http.Request) (string, error) {
+	id, err := ids.Normalize(r.PathValue("id"))
+	if err != nil {
+		return "", store.Invalid("%s.", sentenceCase(err.Error()))
+	}
+	return id, nil
+}
+
+func sentenceCase(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
+	id, err := postID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.answerPost(w, r, id, http.StatusOK)
+}
+
+func (s *Server) answerPost(w http.ResponseWriter, r *http.Request, id string, status int) {
+	p, err := s.store.Post(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	l, err := s.lookups(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, status, map[string]any{"post": s.postOut(p, l)})
+}
+
+// postBody is a post as the interface writes it, whole.
+type postBody struct {
+	Account   int64      `json:"account"`
+	Kind      string     `json:"kind"`
+	Caption   string     `json:"caption"`
+	Status    string     `json:"status"`
+	PublishAt int64      `json:"publishAt"`
+	Media     []mediaRef `json:"media"`
+	Tags      []string   `json:"tags"`
+}
+
+type mediaRef struct {
+	ID  string `json:"id"`
+	Alt string `json:"alt"`
+}
+
+func refs(list []mediaRef) []store.MediaRef {
+	out := make([]store.MediaRef, len(list))
+	for i, m := range list {
+		out[i] = store.MediaRef{ID: m.ID, AltText: m.Alt}
+	}
+	return out
+}
+
+// fromUnix is a moment as the API sends it, zero for 0.
+func fromUnix(sec int64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0).UTC()
+}
+
+// savePost writes a post, a new one when id is "", and wakes the queue for one due now. One that
+// is queued is checked as its platform would check it, now rather than at its time, when a
+// refusal reaches nobody until the mail does; what stands in the way is said, and nothing written.
+func (s *Server) savePost(ctx context.Context, id string, author int64, in store.PostInput) (store.Post, []string, error) {
+	if in.Kind == "" {
+		in.Kind = instagram.KindPost
+	}
+	if in.Status == store.StatusQueued {
+		a, err := s.store.Account(ctx, in.AccountID)
+		if errors.Is(err, store.ErrNotFound) {
+			return store.Post{}, nil, store.Invalid("There is no account %d.", in.AccountID)
+		}
+		if err != nil {
+			return store.Post{}, nil, err
+		}
+		p := store.Post{Kind: in.Kind, Caption: in.Caption}
+		for _, ref := range in.Media {
+			m, err := s.store.GetMedia(ctx, ref.ID)
+			if err != nil {
+				return store.Post{}, nil, store.Invalid("There is no picture %s; upload it first.", ref.ID)
+			}
+			p.Media = append(p.Media, store.PostMedia{Media: m, AltText: ref.AltText})
+		}
+		if list := problems(a, p, s.store.Now()); len(list) > 0 {
+			return store.Post{}, list, nil
+		}
+	}
+	var (
+		p   store.Post
+		err error
+	)
+	if id == "" {
+		p, err = s.store.CreatePost(ctx, author, in)
+	} else {
+		p, err = s.store.UpdatePost(ctx, id, in)
+	}
+	if err != nil {
+		return store.Post{}, nil, err
+	}
+	s.log.Info("post written", "post", p.ID, "status", p.Status, "user", author)
+	if p.Status == store.StatusQueued && !p.PublishAt.After(s.store.Now()) {
+		s.queue.Wake()
+	}
+	return p, nil, nil
+}
+
+func (s *Server) createPost(w http.ResponseWriter, r *http.Request) { s.writePost(w, r, "") }
+
+func (s *Server) updatePost(w http.ResponseWriter, r *http.Request) {
+	id, err := postID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writePost(w, r, id)
+}
+
+func (s *Server) writePost(w http.ResponseWriter, r *http.Request, id string) {
+	var req postBody
+	if !decode(w, r, &req) {
+		return
+	}
+	in := store.PostInput{
+		AccountID: req.Account, Kind: req.Kind, Caption: req.Caption, Status: req.Status,
+		PublishAt: fromUnix(req.PublishAt), Media: refs(req.Media), Tags: req.Tags,
+	}
+	p, list, err := s.savePost(r.Context(), id, callerOf(r).user.ID, in)
+	switch {
+	case err != nil:
+		s.fail(w, r, err)
+	case len(list) > 0:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody{
+			Code: CodeNotPublishable, Message: strings.Join(list, " "), Problems: list,
+		})
+	case id == "":
+		s.answerPost(w, r, p.ID, http.StatusCreated)
+	default:
+		s.answerPost(w, r, p.ID, http.StatusOK)
+	}
+}
+
+// putTags rewrites a post's tags and nothing else, whatever its status: one published is tied to
+// what is written after it.
+func (s *Server) putTags(w http.ResponseWriter, r *http.Request) {
+	id, err := postID(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var req struct {
+		Tags []string `json:"tags"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.tag(r, id, req.Tags); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.answerPost(w, r, id, http.StatusOK)
+}
+
+func (s *Server) tag(r *http.Request, id string, tags []string) error {
+	p, err := s.store.SetTags(r.Context(), id, tags)
+	if err == nil {
+		s.log.Info("post tagged", "post", p.ID, "tags", len(p.Tags), "user", callerOf(r).user.ID)
+	}
+	return err
+}
+
+func (s *Server) deletePost(w http.ResponseWriter, r *http.Request) {
+	id, err := postID(r)
+	if err == nil {
+		err = s.removePost(r, id)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) removePost(r *http.Request, id string) error {
+	p, err := s.store.DeletePost(r.Context(), id)
+	if err == nil {
+		s.log.Info("post deleted", "post", p.ID, "status", p.Status, "user", callerOf(r).user.ID)
+	}
+	return err
+}
