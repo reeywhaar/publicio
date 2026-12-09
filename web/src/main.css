@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+/*
+ * Semantic tokens, not colors. Components name what a color is for; this is the only file
+ * that says what those are, each light and then dark: light-dark() picks by the page's
+ * color-scheme, which is the system's unless one was chosen (data-scheme, below).
+ */
+@theme {
+  --color-bg: light-dark(#ffffff, #202226);
+  --color-page: light-dark(#fafafa, #17181b);
+  --color-fg: light-dark(#1f2329, #e7e9ee);
+  --color-muted: light-dark(#5f6672, #a2a8b4);
+  --color-faint: light-dark(#80868f, #7d8490);
+  --color-line: light-dark(#e3e5e8, #31343a);
+  --color-fill: light-dark(#f0f1f3, #2a2c31);
+  --color-control: light-dark(#f2f3f5, #2a2c31);
+  --color-control-hover: light-dark(#e8eaed, #33363c);
+  /* Rose, and white on it, at 5:1. */
+  --color-brand: light-dark(#c2416c, #d2547f);
+  --color-brand-ink: #ffffff;
+  --color-accent: light-dark(#b91c1c, #f87171);
+  --color-good: light-dark(#15803d, #4ade80);
+  /* What cannot happen yet, and why: not a failure. */
+  --color-warn: light-dark(#b45309, #f59e0b);
+  --color-code-bg: light-dark(#f6f7f9, #1b1d21);
+}
+
+/*
+ * Horizontal padding: the page's gutters, and the insides of what sits on it, its cards, rows and
+ * dialogs. One value, so they all line up; on a phone, half of it, where width is short.
+ */
+:root {
+  --h-padding: 1rem;
+}
+
+@media (width < 40rem) {
+  :root {
+    --h-padding: calc(1rem / 2);
+  }
+}
+
+/* Firefox gives a disabled control no cursor of its own, so it takes its parent's: auto, which
+   over a button's label is the text cursor. A button disabled while its request runs, under the
+   pointer that pressed it, turned it into a caret. */
+:where(button, [role="button"]):disabled,
+[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* Everything that is not a field takes a ring: focus-visible, so a click does not leave one. */
+:where(a, button, summary, [role="button"]):focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Without this a light page renders a dark-mode select, and the first paint flashes. One chosen
+   in the header is kept in the browser and set on the page before it is drawn. */
+:root {
+  color-scheme: light dark;
+  accent-color: var(--color-brand);
+}
+
+:root[data-scheme="light"] {
+  color-scheme: light;
+}
+
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-fg);
+}
+
+/* Something on its way: a band of lighter grey travelling across a darker one, which reads as
+   waiting rather than as broken. */
+@keyframes dummy {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.dummy {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-fill) 25%,
+    var(--color-line) 37%,
+    var(--color-fill) 63%
+  );
+  background-size: 400% 100%;
+  animation: dummy 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dummy {
+    animation: none;
+    background-image: none;
+    background-color: var(--color-fill);
+  }
+}
+
+/* Labels are small caps. */
+@utility caps {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+}
+
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+/* A card lifted off the page: a dialog. */
+@utility raised {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 12px 32px rgb(0 0 0 / 0.18);
+}
