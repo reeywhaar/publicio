@@ -113,6 +113,8 @@ type Post struct {
 	Location string
 	// AIGenerated is whether the post says it was made with AI.
 	AIGenerated bool
+	// Version goes up with every change to the post, from 1.
+	Version int
 }
 
 // MediaRef is a picture as a post is written with it.
@@ -136,6 +138,9 @@ type PostInput struct {
 	Collaborators []string
 	Location      string
 	AIGenerated   bool
+	// Version is the post's as it was read before this was written, for UpdatePost to refuse the
+	// write if it was changed since; 0 writes whatever it is.
+	Version int
 }
 
 // AddMedia keeps a picture whose file is written already.
@@ -201,7 +206,7 @@ func (s *Store) DeleteMedia(ctx context.Context, id string) error {
 
 const postColumns = `id, account_id, kind, caption, status, publish_at, retry_at, attempts,
 	coalesce(author_id, 0), created_at, updated_at, published_at, container_id, external_id, permalink, error,
-	collaborators, location, ai_generated`
+	collaborators, location, ai_generated, version`
 
 func scanPost(row interface{ Scan(...any) error }) (Post, error) {
 	var (
@@ -211,7 +216,7 @@ func scanPost(row interface{ Scan(...any) error }) (Post, error) {
 	)
 	err := row.Scan(&p.ID, &p.AccountID, &p.Kind, &p.Caption, &p.Status, &publish, &retry, &p.Attempts,
 		&p.AuthorID, &created, &updated, &published, &p.ContainerID, &p.ExternalID, &p.Permalink, &p.Error,
-		&collaborators, &p.Location, &p.AIGenerated)
+		&collaborators, &p.Location, &p.AIGenerated, &p.Version)
 	p.PublishAt, p.RetryAt = fromUnix(publish), fromUnix(retry)
 	p.CreatedAt, p.UpdatedAt, p.PublishedAt = fromUnix(created), fromUnix(updated), fromUnix(published)
 	p.Collaborators = []string{}
@@ -621,13 +626,22 @@ func (s *Store) UpdatePost(ctx context.Context, id string, in PostInput) (Post, 
 		if err := editableIn(ctx, tx, id); err != nil {
 			return err
 		}
+		if in.Version != 0 {
+			var now int
+			if err := tx.QueryRowContext(ctx, `SELECT version FROM posts WHERE id = ?`, id).Scan(&now); err != nil {
+				return err
+			}
+			if now != in.Version {
+				return Changed("Not saved: the post was changed elsewhere since it was opened here.")
+			}
+		}
 		if err := s.checkInput(ctx, tx, &in); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
 			`UPDATE posts SET account_id = ?, kind = ?, caption = ?, status = ?, publish_at = ?,
 			   collaborators = ?, location = ?, ai_generated = ?,
-			   retry_at = 0, attempts = 0, container_id = '', error = '', updated_at = ?
+			   retry_at = 0, attempts = 0, container_id = '', error = '', updated_at = ?, version = version + 1
 			 WHERE id = ?`,
 			in.AccountID, in.Kind, in.Caption, in.Status, unix(in.PublishAt),
 			jsonOf(in.Collaborators), in.Location, in.AIGenerated, unix(s.Now()), id)
@@ -653,7 +667,7 @@ func (s *Store) SetTags(ctx context.Context, id string, tags []string) (Post, er
 		return Post{}, err
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE posts SET updated_at = ? WHERE id = ?`, unix(s.Now()), id)
+		res, err := tx.ExecContext(ctx, `UPDATE posts SET updated_at = ?, version = version + 1 WHERE id = ?`, unix(s.Now()), id)
 		if err != nil {
 			return err
 		}
@@ -717,7 +731,7 @@ func (s *Store) ClaimDue(ctx context.Context) (*Post, error) {
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE posts SET status = ?, attempts = attempts + 1, updated_at = ? WHERE id = ?`,
+			`UPDATE posts SET status = ?, attempts = attempts + 1, updated_at = ?, version = version + 1 WHERE id = ?`,
 			StatusPublishing, now, id)
 		return err
 	})
@@ -744,7 +758,7 @@ func (s *Store) SetContainer(ctx context.Context, id, container string) error {
 func (s *Store) MarkPublished(ctx context.Context, id, externalID, permalink string) error {
 	now := unix(s.Now())
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE posts SET status = ?, external_id = ?, permalink = ?, published_at = ?, updated_at = ?,
+		`UPDATE posts SET status = ?, external_id = ?, permalink = ?, published_at = ?, updated_at = ?, version = version + 1,
 		   retry_at = 0, error = ''
 		 WHERE id = ?`, StatusPublished, externalID, permalink, now, now, id)
 	return err
@@ -753,7 +767,7 @@ func (s *Store) MarkPublished(ctx context.Context, id, externalID, permalink str
 // MarkFailed says a post did not go out, and why.
 func (s *Store) MarkFailed(ctx context.Context, id, why string) error {
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE posts SET status = ?, error = ?, retry_at = 0, updated_at = ? WHERE id = ?`,
+		`UPDATE posts SET status = ?, error = ?, retry_at = 0, updated_at = ?, version = version + 1 WHERE id = ?`,
 		StatusFailed, truncate(why, 2000), unix(s.Now()), id)
 	return err
 }
@@ -761,7 +775,7 @@ func (s *Store) MarkFailed(ctx context.Context, id, why string) error {
 // Retry puts a post back in the queue after an attempt that may work later, held back until at.
 func (s *Store) Retry(ctx context.Context, id string, at time.Time, why string) error {
 	_, err := s.writer.ExecContext(ctx,
-		`UPDATE posts SET status = ?, error = ?, retry_at = ?, updated_at = ? WHERE id = ?`,
+		`UPDATE posts SET status = ?, error = ?, retry_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`,
 		StatusQueued, truncate(why, 2000), unix(at), unix(s.Now()), id)
 	return err
 }
@@ -771,7 +785,7 @@ func (s *Store) Retry(ctx context.Context, id string, at time.Time, why string) 
 // publishing it again.
 func (s *Store) Recover(ctx context.Context) (int64, error) {
 	res, err := s.writer.ExecContext(ctx,
-		`UPDATE posts SET status = ?, updated_at = ? WHERE status = ?`, StatusQueued, unix(s.Now()), StatusPublishing)
+		`UPDATE posts SET status = ?, updated_at = ?, version = version + 1 WHERE status = ?`, StatusQueued, unix(s.Now()), StatusPublishing)
 	if err != nil {
 		return 0, fmt.Errorf("recover posts: %w", err)
 	}

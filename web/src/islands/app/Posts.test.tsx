@@ -69,6 +69,7 @@ describe("posts", () => {
       collaborators: [],
       location: "",
       aiGenerated: false,
+      version: 1,
       problems: [],
     };
     getPosts.mockResolvedValue({ posts: [post], total: 1, totals });

@@ -13,6 +13,9 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("already exists")
 	ErrInvalid  = errors.New("invalid")
+	// ErrChanged is a conflict of one kind: what is written was read before a change made since,
+	// which writing it would undo. Writing it again over the change is the writer's to choose.
+	ErrChanged = fmt.Errorf("changed since read: %w", ErrConflict)
 )
 
 // These wrap a sentinel with a written sentence.
@@ -22,6 +25,7 @@ var (
 func NotFound(format string, a ...any) error { return classify(ErrNotFound, format, a...) }
 func Conflict(format string, a ...any) error { return classify(ErrConflict, format, a...) }
 func Invalid(format string, a ...any) error  { return classify(ErrInvalid, format, a...) }
+func Changed(format string, a ...any) error  { return classify(ErrChanged, format, a...) }
 
 func classify(kind error, format string, a ...any) error {
 	return &classified{kind: kind, msg: fmt.Sprintf(format, a...)}

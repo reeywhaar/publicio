@@ -67,21 +67,38 @@ export function PostEditor({
   onSaved: (post: Post) => void;
 }) {
   const id = open !== null && open !== "new" ? open : null;
+  // Read again while it is open, and on coming back to the window: an agent or another tab may
+  // change it meanwhile, which the header says.
   const post = useQuery({
     queryKey: qk.post(id ?? ""),
     queryFn: () => getPostsById(id ?? ""),
     enabled: id !== null,
+    refetchInterval: id !== null ? 10_000 : false,
   });
+  const latest = post.data?.post;
+  // The post as it was opened, or last reloaded: what is edited, whatever it has become since.
+  const [base, setBase] = useState<Post | undefined>(undefined);
+  if (latest && latest.id === id && base?.id !== id) setBase(latest);
+  const opened = base?.id === id ? base : undefined;
+  const gone =
+    !!opened && post.error instanceof ApiError && post.error.status === 404;
   const accounts = useQuery({ queryKey: qk.accounts, queryFn: getAccounts });
   const platforms = useQuery({ queryKey: qk.platforms, queryFn: getPlatforms });
 
-  if (open === null) return null;
+  // Closed, it forgets what it was opened as: opened again, it is the post as it is then.
+  if (open === null) {
+    if (base) setBase(undefined);
+    return null;
+  }
   const loading =
-    (id !== null && post.isPending) ||
+    (id !== null && !opened && post.isPending) ||
     accounts.isPending ||
     platforms.isPending;
+  // Only a post never read: one read already stays in the editor through a failed reading again.
   const failed =
-    (id !== null && post.isError) || accounts.isError || platforms.isError;
+    (id !== null && !opened && post.isError) ||
+    accounts.isError ||
+    platforms.isError;
   if (loading || failed) {
     return (
       <Dialog open onClose={onClose} title="Post" wide>
@@ -97,22 +114,26 @@ export function PostEditor({
       </Dialog>
     );
   }
-  const existing = post.data?.post;
   if (
-    existing &&
-    (existing.status === "published" || existing.status === "publishing")
+    opened &&
+    (opened.status === "published" || opened.status === "publishing")
   ) {
+    // Only looked at, so as it is now rather than as it was opened.
+    const shown = latest ?? opened;
     const limits = platforms.data?.platforms.find(
-      (p) => p.id === existing.account.platform,
-    )?.limits[existing.kind];
+      (p) => p.id === shown.account.platform,
+    )?.limits[shown.kind];
     return (
-      <PostView post={existing} limits={limits} tab={tab} onClose={onClose} />
+      <PostView post={shown} limits={limits} tab={tab} onClose={onClose} />
     );
   }
   return (
     <Editor
-      key={existing ? `${existing.id}-${existing.updated}` : "new"}
-      post={existing}
+      key={opened ? `${opened.id}-${opened.version}` : "new"}
+      post={opened}
+      latest={latest}
+      gone={gone}
+      onReload={() => setBase(latest)}
       tag={tag}
       accounts={accounts.data?.accounts ?? []}
       platforms={platforms.data?.platforms ?? []}
@@ -148,13 +169,23 @@ function soon(): number {
 
 function Editor({
   post,
+  latest,
+  gone,
+  onReload,
   tag,
   accounts,
   platforms,
   onClose,
   onSaved,
 }: {
+  /** The post as it was opened. */
   post: Post | undefined;
+  /** The post as it is now, which may have been changed elsewhere since. */
+  latest: Post | undefined;
+  /** Whether it was deleted elsewhere since. */
+  gone: boolean;
+  /** Opens the post again as it is now. */
+  onReload: () => void;
   tag: Tag;
   accounts: Account[];
   platforms: Platform[];
@@ -274,19 +305,76 @@ function Editor({
     aiGenerated: ai,
   });
 
+  // Saved over what it was opened as; forced, over whatever it has become since.
+  const [conflict, setConflict] = useState(false);
+  // Why a save did not go through is at the foot of a form taller than the window: it is brought
+  // into view, beside the button that was pressed, rather than left below it.
+  const outcome = useRef<HTMLDivElement>(null);
   const save = useMutation({
-    mutationFn: () =>
-      post ? putPostsById(post.id, input()) : postPosts(input()),
+    mutationFn: (force: boolean) =>
+      post
+        ? putPostsById(post.id, {
+            ...input(),
+            version: force ? undefined : post.version,
+          })
+        : postPosts(input()),
     onSuccess: ({ post: saved }) => {
       dirty.current = false;
       client.invalidateQueries({ queryKey: qk.posts });
       onSaved(saved);
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === "changed") {
+        setConflict(true);
+        if (post) client.invalidateQueries({ queryKey: qk.post(post.id) });
+        return;
+      }
       setError(messageOf(err));
       setProblems(err instanceof ApiError ? err.problems : []);
     },
   });
+
+  useEffect(() => {
+    if (conflict || error) {
+      outcome.current?.scrollIntoView?.({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    }
+  }, [conflict, error]);
+
+  const reload = async () => {
+    if (
+      !dirty.current ||
+      (await confirm({
+        title: "Reload, and lose your changes?",
+        message: "What was changed here is not kept.",
+        confirm: "Reload",
+        danger: true,
+      }))
+    ) {
+      onReload();
+    }
+  };
+  // What the header says of the post having been changed elsewhere since it was opened.
+  const notice = gone ? (
+    "Deleted elsewhere."
+  ) : post && latest && latest.version !== post.version ? (
+    <>
+      {latest.status === "published"
+        ? "Published meanwhile."
+        : latest.status === "publishing"
+          ? "Being published now."
+          : "Content changed."}{" "}
+      <button
+        type="button"
+        className="underline underline-offset-2 hover:text-fg"
+        onClick={reload}
+      >
+        Reload
+      </button>
+    </>
+  ) : null;
 
   // What Instagram makes of the post as it is here, saved or not, published never.
   const [checking, setChecking] = useState(false);
@@ -337,7 +425,8 @@ function Editor({
     e.preventDefault();
     setError("");
     setProblems([]);
-    save.mutate();
+    setConflict(false);
+    save.mutate(false);
   };
 
   const atMoment = fromLocalInput(at);
@@ -358,7 +447,7 @@ function Editor({
       onClose={leave}
       wide
       title={post ? (post.status === "draft" ? "Draft" : "Post") : "New post"}
-      aside={post ? <PostAside post={post} /> : undefined}
+      aside={post ? <PostAside post={post} notice={notice} /> : undefined}
       footer={
         <>
           {post ? (
@@ -608,19 +697,39 @@ function Editor({
           />
         ) : null}
 
-        {error ? (
-          <div className="text-sm text-accent">
-            {problems.length > 1 ? (
-              <ul className="list-disc pl-5">
-                {problems.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>{error}</p>
-            )}
-          </div>
-        ) : null}
+        <div ref={outcome} className="flex flex-col gap-4 empty:hidden">
+          {conflict ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-3 rounded-md bg-fill p-3 text-sm"
+            >
+              <span className="text-accent">
+                Not saved: the post was changed elsewhere since you opened it.
+              </span>
+              <Button
+                variant="danger"
+                disabled={save.isPending}
+                onClick={() => save.mutate(true)}
+              >
+                Overwrite anyway
+              </Button>
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="text-sm text-accent">
+              {problems.length > 1 ? (
+                <ul className="list-disc pl-5">
+                  {problems.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{error}</p>
+              )}
+            </div>
+          ) : null}
+        </div>
       </form>
     </Dialog>
   );
@@ -660,7 +769,7 @@ const tagsHint = (
 );
 
 /** Beside a post's title: its id, to name it to somebody or an agent by, and its status. */
-function PostAside({ post }: { post: Post }) {
+function PostAside({ post, notice }: { post: Post; notice?: ReactNode }) {
   return (
     <>
       <span className="inline-flex items-center gap-1 self-center font-mono text-xs text-muted">
@@ -668,6 +777,11 @@ function PostAside({ post }: { post: Post }) {
         <CopyButton text={post.id} label="the post's id" />
       </span>
       <StatusBadge post={post} />
+      {notice ? (
+        <span role="status" className="text-xs text-warn">
+          {notice}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -1044,7 +1158,12 @@ function PeopleDialog({
                 <TextField
                   className="w-full"
                   aria-label={`Username of person ${i + 1}`}
-                  placeholder="username"
+                  placeholder="Instagram account"
+                  // An Instagram account to tag, not a sign-in: kept from password managers.
+                  autoComplete="off"
+                  data-1p-ignore=""
+                  data-lpignore="true"
+                  data-bwignore="true"
                   autoFocus={i === fresh}
                   value={t.username}
                   onChange={(e) =>

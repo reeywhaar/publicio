@@ -164,6 +164,8 @@ func (s *Server) failDoc(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		refuseDoc(w, http.StatusNotFound, CodeNotFound, sentence(err, "There is no such thing."))
+	case errors.Is(err, store.ErrChanged):
+		refuseDoc(w, http.StatusConflict, CodeChanged, sentence(err, "That was changed since it was read."))
 	case errors.Is(err, store.ErrConflict):
 		refuseDoc(w, http.StatusConflict, CodeConflict, sentence(err, "That already exists."))
 	case errors.Is(err, store.ErrInvalid):

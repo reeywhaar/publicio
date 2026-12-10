@@ -23,6 +23,7 @@ var all = []Migration{
 	postTags,
 	tokenCheckedAt,
 	postExtras,
+	postVersion,
 }
 
 // exec runs a statement block as one migration.

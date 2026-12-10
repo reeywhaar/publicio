@@ -13,7 +13,10 @@ How a post goes from written to published, and what happens when it does not.
 | `failed` | not published, and `error` says why | yes |
 
 Saving a post writes it whole: its account, kind, caption, pictures with their descriptions and
-the people tagged on them, collaborators, location, the AI label, tags and when. Queuing a
+the people tagged on them, collaborators, location, the AI label, tags and when. A post open in the
+editor is read again every ten seconds; one changed elsewhere since it was opened, by an agent or
+in another tab, says so in the editor's header, and saving over the change is refused until it is
+reloaded or written over on purpose. Queuing a
 failed post, changed or not, tries it again. A published post is not changed from here, since
 Instagram does not let a post's pictures be changed; deleting it here forgets it and leaves it on
 Instagram. Its tags are the exception: they are publicio's and go to no platform, so any post's

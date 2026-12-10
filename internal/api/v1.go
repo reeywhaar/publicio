@@ -296,6 +296,7 @@ func (s *Server) postResource(p store.Post, l lookups) resource {
 			"collaborators": p.Collaborators,
 			"location":      p.Location,
 			"aiGenerated":   p.AIGenerated,
+			"version":       p.Version,
 			"problems":      s.standing(p, l.accounts[p.AccountID]),
 		},
 		Relationships: map[string]relationship{
@@ -486,6 +487,8 @@ func (s *Server) v1UpdatePost(w http.ResponseWriter, r *http.Request) {
 	was := store.PostInput{
 		AccountID: p.AccountID, Kind: p.Kind, Caption: p.Caption, Status: p.Status, PublishAt: p.PublishAt,
 		Tags: p.Tags, Collaborators: p.Collaborators, Location: p.Location, AIGenerated: p.AIGenerated,
+		// What was read just now: a change made between the read and the write is not undone.
+		Version: p.Version,
 	}
 	for _, m := range p.Media {
 		was.Media = append(was.Media, store.MediaRef{ID: m.ID, AltText: m.AltText, People: m.People})

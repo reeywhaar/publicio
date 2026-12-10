@@ -1269,6 +1269,10 @@
                 "type": "boolean",
                 "description": "Whether Instagram labels the post as made with AI"
               },
+              "version": {
+                "type": "integer",
+                "description": "Goes up with every change to the post, from 1"
+              },
               "problems": {
                 "type": "array",
                 "items": {

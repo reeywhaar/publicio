@@ -512,3 +512,34 @@ func mustList(t *testing.T, st *Store, q PostQuery) ([]Post, int) {
 	}
 	return list, total
 }
+
+func TestAPostWrittenOverAChangeMadeSinceItWasReadIsRefusedUnlessForced(t *testing.T) {
+	st, _ := openStore(t)
+	ctx := context.Background()
+	u, a, m := account(t, st)
+	in := PostInput{AccountID: a.ID, Kind: "post", Status: StatusDraft, Media: []MediaRef{{ID: m.ID}}, Caption: "First"}
+	p := must(st.CreatePost(ctx, u.ID, in))
+	if p.Version != 1 {
+		t.Fatalf("a new post's version: %d", p.Version)
+	}
+	// Somebody else changes it: its tags, which count.
+	if got := must(st.SetTags(ctx, p.ID, []string{"x"})); got.Version != 2 {
+		t.Fatalf("version after tags: %d", got.Version)
+	}
+	in.Caption, in.Version = "Mine, from the first version", p.Version
+	if _, err := st.UpdatePost(ctx, p.ID, in); !errors.Is(err, ErrChanged) || !errors.Is(err, ErrConflict) {
+		t.Fatalf("written over a change: %v", err)
+	}
+	if got := must(st.Post(ctx, p.ID)); got.Caption != "First" {
+		t.Fatalf("the refused write was kept: %q", got.Caption)
+	}
+	in.Version = 0
+	got := must(st.UpdatePost(ctx, p.ID, in))
+	if got.Caption != "Mine, from the first version" || got.Version != 3 {
+		t.Fatalf("forced: %q, version %d", got.Caption, got.Version)
+	}
+	in.Version = got.Version
+	if got := must(st.UpdatePost(ctx, p.ID, in)); got.Version != 4 {
+		t.Fatalf("written over its own version: %d", got.Version)
+	}
+}

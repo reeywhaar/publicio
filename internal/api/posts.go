@@ -138,6 +138,7 @@ func (s *Server) postOut(p store.Post, l lookups) map[string]any {
 		"collaborators": p.Collaborators,
 		"location":      p.Location,
 		"aiGenerated":   p.AIGenerated,
+		"version":       p.Version,
 		"problems":      s.standing(p, a),
 	}
 }
@@ -288,13 +289,16 @@ type postBody struct {
 	Collaborators []string   `json:"collaborators"`
 	Location      string     `json:"location"`
 	AIGenerated   bool       `json:"aiGenerated"`
+	// Version is the post's as it was opened, for a write over a change made since to be refused;
+	// 0 or none writes whatever it is.
+	Version int `json:"version"`
 }
 
 func (b postBody) input() store.PostInput {
 	return store.PostInput{
 		AccountID: b.Account, Kind: b.Kind, Caption: b.Caption, Status: b.Status,
 		PublishAt: fromUnix(b.PublishAt), Media: refs(b.Media), Tags: b.Tags,
-		Collaborators: b.Collaborators, Location: b.Location, AIGenerated: b.AIGenerated,
+		Collaborators: b.Collaborators, Location: b.Location, AIGenerated: b.AIGenerated, Version: b.Version,
 	}
 }
 

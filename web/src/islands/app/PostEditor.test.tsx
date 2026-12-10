@@ -105,6 +105,7 @@ const saved = (status: Post["status"]): Post => ({
   collaborators: [],
   location: "",
   aiGenerated: false,
+  version: 1,
   problems: [],
 });
 
@@ -523,5 +524,72 @@ describe("the post editor", () => {
         /1440 × 2793, 1:1.94 · cropped to 4:5 when published/,
       ),
     ).toBeTruthy();
+  });
+
+  it("says in its header the post was changed elsewhere, and reloads it as it is now", async () => {
+    getPostsById.mockResolvedValue({ post: saved("draft") });
+    const { client } = mount(
+      <PostEditor
+        tab="drafts"
+        tag={null}
+        open="8qw4tz9k"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    const caption = (await screen.findByLabelText(
+      "Caption",
+    )) as HTMLTextAreaElement;
+    expect(caption.value).toBe("Hello");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    // An agent changes it.
+    getPostsById.mockResolvedValue({
+      post: { ...saved("draft"), caption: "The agent's", version: 2 },
+    });
+    await client.refetchQueries();
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Content changed.",
+    );
+    expect(caption.value).toBe("Hello");
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("Caption") as HTMLTextAreaElement).value,
+      ).toBe("The agent's"),
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("offers to overwrite a change made elsewhere that a save was refused over", async () => {
+    getPostsById.mockResolvedValue({ post: saved("draft") });
+    putPostsById
+      .mockRejectedValueOnce(
+        new ApiError(409, "changed", "Not saved: the post was changed."),
+      )
+      .mockResolvedValueOnce({ post: saved("draft") });
+    mount(
+      <PostEditor
+        tab="drafts"
+        tag={null}
+        open="8qw4tz9k"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText("Caption"), {
+      target: { value: "Mine" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Overwrite anyway" }),
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(putPostsById.mock.calls[0]![1]).toMatchObject({
+      caption: "Mine",
+      version: 1,
+    });
+    expect(putPostsById.mock.calls[1]![1]).toMatchObject({ caption: "Mine" });
+    expect(putPostsById.mock.calls[1]![1].version).toBeUndefined();
   });
 });

@@ -342,6 +342,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		refuse(w, http.StatusNotFound, CodeNotFound, sentence(err, "There is no such thing."))
+	case errors.Is(err, store.ErrChanged):
+		refuse(w, http.StatusConflict, CodeChanged, sentence(err, "That was changed since it was read."))
 	case errors.Is(err, store.ErrConflict):
 		refuse(w, http.StatusConflict, CodeConflict, sentence(err, "That already exists."))
 	case errors.Is(err, store.ErrInvalid):
@@ -359,7 +361,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 // sentence is the error's own text when it carries one written for a reader.
 func sentence(err error, fallback string) string {
 	switch msg := err.Error(); msg {
-	case "", store.ErrNotFound.Error(), store.ErrConflict.Error(), store.ErrInvalid.Error():
+	case "", store.ErrNotFound.Error(), store.ErrConflict.Error(), store.ErrInvalid.Error(), store.ErrChanged.Error():
 		return fallback
 	default:
 		return msg

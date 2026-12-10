@@ -81,6 +81,7 @@ The codes, for `/api/v1`'s errors and the interface's refusals alike:
 | 404 | `not_found` | no such thing, or no such endpoint |
 | 406 | `not_acceptable` | `/api/v1`: an Accept naming JSON:API's type with parameters it does not allow |
 | 409 | `conflict` | a post being published or out, a username or token name taken, the last user who can sign in, a resource of the wrong type |
+| 409 | `changed` | a post written over a change made since it was read; written again with no `version`, it goes over the change |
 | 413 | `body_too_large` | a body over 1 MB, or a picture over 40 MB |
 | 415 | `unsupported_media_type` | a body in the wrong media type, or a picture that is not an image |
 | 422 | `not_publishable` | a queued post its platform would refuse |
@@ -119,12 +120,15 @@ it was typed: in capitals, with hyphens or spaces, with O, I and L for 0, 1 and 
 A post is `{id, account: {id, platform, username, picture, state}, kind, caption, status,
 publishAt, retryAt, attempts, author, created, updated, published, permalink, error, media: [{id,
 url, width, height, bytes, created, alt, people}], tags, collaborators, location, aiGenerated,
-problems}`. See [publishing.md](publishing.md).
+version, problems}`; `version` goes up with every change to the post, wherever it was made. See
+[publishing.md](publishing.md).
 
 `GET /api/posts?status=&account=&tag=&limit=&offset=` — `{posts, total, totals}`, `totals` being
 of the posts the account and the tag match. `POST /api/posts` — `201 {post}`, from `{account, kind,
 caption, status, publishAt, media: [{id, alt, people}], tags, collaborators, location, aiGenerated}`,
-the whole post. `POST /api/posts/check` — the same, saved or not, made by Instagram and left
+the whole post. `PUT` takes the `version` the post was opened at, and answers `409 changed` when it
+was changed since: the interface says so, and offers to write over it, which is the same with no
+`version`. `POST /api/posts/check` — the same, saved or not, made by Instagram and left
 unpublished: `{ok, steps: [{name, ok, said}]}`, up to a minute. `GET /api/posts/{id}` —
 `{post}`. `PUT /api/posts/{id}` — the whole post again: `{post}`. `PUT /api/posts/{id}/tags` —
 `{tags}`, the post's tags and nothing else, whatever its status: `{post}`. `DELETE /api/posts/{id}`

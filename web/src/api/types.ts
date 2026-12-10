@@ -190,6 +190,8 @@ export type Post = {
   location: string;
   /** Whether Instagram labels it as made with AI. */
   aiGenerated: boolean;
+  /** Goes up with every change to it, here or elsewhere: by an agent, another tab, the queue. */
+  version: number;
   /** What keeps it from being published now. */
   problems: string[];
 };
@@ -206,6 +208,11 @@ export type PostInput = {
   collaborators: string[];
   location: string;
   aiGenerated: boolean;
+  /**
+   * The post's as it was opened: a write over a change made since is refused as changed. None
+   * writes whatever it is.
+   */
+  version?: number;
 };
 
 export type PostList = {

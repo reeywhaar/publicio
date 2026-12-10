@@ -7,10 +7,13 @@ import (
 
 // Refusal codes. The code is the contract; the message is not, and nothing may match on it.
 const (
-	CodeInvalid              = "invalid"
-	CodeUnauthenticated      = "unauthenticated"
-	CodeNotFound             = "not_found"
-	CodeConflict             = "conflict"
+	CodeInvalid         = "invalid"
+	CodeUnauthenticated = "unauthenticated"
+	CodeNotFound        = "not_found"
+	CodeConflict        = "conflict"
+	// CodeChanged is a conflict of one kind: a post written over a change made since it was read.
+	// Writing it again with no version writes over the change.
+	CodeChanged              = "changed"
 	CodeForbidden            = "forbidden"
 	CodeUnsupportedMediaType = "unsupported_media_type"
 	CodeNotAcceptable        = "not_acceptable"

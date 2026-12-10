@@ -868,3 +868,31 @@ func TestAPostCarriesPeopleCollaboratorsALocationAndTheAILabelAndIsCheckedUnpubl
 		t.Fatalf("somebody off the picture: %d %s", res.status, res.body)
 	}
 }
+
+func TestSavingOverAChangeMadeElsewhereIsRefusedAsChangedAndForcedWithoutAVersion(t *testing.T) {
+	s := newSite(t)
+	b := s.signedIn()
+	b.connect()
+	agent := s.token("write")
+	pic := b.do("POST", "/api/media", picture(t, 1080, 1080)).json(t)["media"].(map[string]any)["id"].(string)
+	body := map[string]any{"account": 1, "caption": "Mine", "status": "draft", "media": []map[string]any{{"id": pic}}}
+	post := b.do("POST", "/api/posts", body).json(t)["post"].(map[string]any)
+	id := post["id"].(string)
+
+	// An agent changes the caption while the interface has it open.
+	if res := agent.doc("PATCH", "/api/v1/posts/"+id, map[string]any{"data": map[string]any{
+		"type": "posts", "id": id, "attributes": map[string]any{"caption": "The agent's"},
+	}}); res.status != 200 {
+		t.Fatalf("agent: %d %s", res.status, res.body)
+	}
+	body["caption"], body["version"] = "Mine, edited", post["version"]
+	res := b.do("PUT", "/api/posts/"+id, body)
+	if res.status != 409 || res.json(t)["code"] != CodeChanged {
+		t.Fatalf("over the agent's change: %d %s", res.status, res.body)
+	}
+	delete(body, "version")
+	res = b.do("PUT", "/api/posts/"+id, body)
+	if res.status != 200 || res.json(t)["post"].(map[string]any)["caption"] != "Mine, edited" {
+		t.Fatalf("overwritten anyway: %d %s", res.status, res.body)
+	}
+}
