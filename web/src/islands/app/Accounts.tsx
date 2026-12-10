@@ -10,12 +10,11 @@ import {
 } from "@app/api/actions";
 import { qk } from "@app/api/keys";
 import { messageOf } from "@app/api/transport";
-import type { Account, AccountCheck } from "@app/api/types";
+import type { Account } from "@app/api/types";
 import { Button } from "@app/components/Button";
+import { CheckDialog } from "@app/components/CheckDialog";
 import { useConfirm } from "@app/components/Confirm";
-import { Dialog } from "@app/components/Dialog";
-import { DummyLines, DummyRows } from "@app/components/Dummy";
-import { CheckIcon, CrossIcon } from "@app/components/icons/Icon";
+import { DummyRows } from "@app/components/Dummy";
 import { Frame } from "@app/components/Frame";
 import { Panel } from "@app/components/Panel";
 import { ago, dateTime, until } from "@app/format";
@@ -246,7 +245,7 @@ function AccountRow({ account: a }: { account: Account }) {
       </div>
       {checking ? (
         <CheckDialog
-          account={a}
+          title={`Check @${a.username}`}
           pending={check.isPending}
           result={check.data}
           error={check.error}
@@ -255,67 +254,5 @@ function AccountRow({ account: a }: { account: Account }) {
         />
       ) : null}
     </li>
-  );
-}
-
-/** How trying an account the way publishing would, short of publishing, went. */
-function CheckDialog({
-  account: a,
-  pending,
-  result,
-  error,
-  onAgain,
-  onClose,
-}: {
-  account: Account;
-  pending: boolean;
-  result: AccountCheck | undefined;
-  error: Error | null;
-  onAgain: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`Check @${a.username}`}
-      footer={
-        <>
-          <Button disabled={pending} onClick={onAgain}>
-            Check again
-          </Button>
-          <Button variant="solid" onClick={onClose}>
-            Close
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3 text-sm">
-        <p className="text-muted">
-          Everything publishing takes, short of publishing: nothing appears on
-          Instagram.
-        </p>
-        {pending ? (
-          <DummyLines count={3} />
-        ) : error ? (
-          <p className="text-accent">{messageOf(error)}</p>
-        ) : result ? (
-          <ul className="flex flex-col gap-2">
-            {result.steps.map((s) => (
-              <li key={s.name} className="flex items-start gap-2">
-                <span
-                  className={`mt-0.5 shrink-0 ${s.ok ? "text-good" : "text-accent"}`}
-                >
-                  {s.ok ? <CheckIcon /> : <CrossIcon />}
-                </span>
-                <span>
-                  <span className="font-medium">{s.name}.</span> {s.said}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-    </Dialog>
   );
 }

@@ -39,9 +39,22 @@ type Container struct {
 	Children []string
 	Item     bool
 	Status   string
+	// People are the user_tags it was given, Location its location_id, Collaborators its
+	// collaborators, and AIGenerated whether is_ai_generated was true.
+	People        []Tag
+	Location      string
+	Collaborators []string
+	AIGenerated   bool
 	// Width and Height are the picture's as it was fetched.
 	Width  int
 	Height int
+}
+
+// Tag is somebody tagged on a picture, as user_tags names them.
+type Tag struct {
+	Username string  `json:"username"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
 }
 
 // Server is the stand-in.
@@ -158,6 +171,15 @@ func refuse(w http.ResponseWriter, code int) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
 		"message": msg, "type": "OAuthException", "code": code, "is_transient": transient, "fbtrace_id": "AbCdEf",
+	}})
+}
+
+// invalid refuses a request as the Graph API refuses a parameter it cannot take.
+func invalid(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+		"message": msg, "type": "OAuthException", "code": 100, "fbtrace_id": "AbCdEf",
 	}})
 }
 
@@ -350,6 +372,17 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	c := &Container{
 		ImageURL: r.Form.Get("image_url"), Caption: r.Form.Get("caption"), AltText: r.Form.Get("alt_text"),
 		Item: r.Form.Get("is_carousel_item") == "true", Status: "IN_PROGRESS",
+		Location: r.Form.Get("location_id"), AIGenerated: r.Form.Get("is_ai_generated") == "true",
+	}
+	for field, into := range map[string]any{"user_tags": &c.People, "collaborators": &c.Collaborators} {
+		if raw := r.Form.Get(field); raw != "" && json.Unmarshal([]byte(raw), into) != nil {
+			invalid(w, "Invalid parameter: "+field)
+			return
+		}
+	}
+	if c.Location != "" && strings.Trim(c.Location, "0123456789") != "" {
+		invalid(w, "Invalid location ID")
+		return
 	}
 	if r.Form.Get("media_type") == "CAROUSEL" {
 		c.Children = strings.Split(r.Form.Get("children"), ",")

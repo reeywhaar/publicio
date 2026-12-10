@@ -38,6 +38,7 @@ func (s *Server) v1Routes() []v1Route {
 		{"GET", "/api/v1/posts/{id}", false, false, s.v1Post},
 		{"PATCH", "/api/v1/posts/{id}", true, false, s.v1UpdatePost},
 		{"DELETE", "/api/v1/posts/{id}", true, false, s.v1DeletePost},
+		{"POST", "/api/v1/posts/{id}/check", true, false, s.v1CheckPost},
 	}
 }
 
@@ -256,39 +257,46 @@ func (s *Server) v1Media(w http.ResponseWriter, r *http.Request) {
 
 // Posts.
 
-// postPicture is a picture as a post has it: the picture, and its description there.
+// postPicture is a picture as a post has it: the picture, and its description and the people
+// tagged on it there.
 type postPicture struct {
-	ID     string `json:"id"`
-	Alt    string `json:"alt"`
-	URL    string `json:"url"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	ID     string          `json:"id"`
+	Alt    string          `json:"alt"`
+	People []store.UserTag `json:"people"`
+	URL    string          `json:"url"`
+	Width  int             `json:"width"`
+	Height int             `json:"height"`
 }
 
 func (s *Server) postResource(p store.Post, l lookups) resource {
 	pics := make([]postPicture, len(p.Media))
 	for i, m := range p.Media {
-		pics[i] = postPicture{ID: m.ID, Alt: m.AltText, URL: s.mediaOut(m.Media)["url"].(string), Width: m.Width, Height: m.Height}
+		pics[i] = postPicture{
+			ID: m.ID, Alt: m.AltText, People: m.People, URL: s.mediaOut(m.Media)["url"].(string), Width: m.Width, Height: m.Height,
+		}
 	}
 	id := p.ID
 	return resource{
 		Type: "posts", ID: id,
 		Attributes: map[string]any{
-			"kind":      p.Kind,
-			"caption":   p.Caption,
-			"status":    p.Status,
-			"publishAt": unixOr0(p.PublishAt),
-			"retryAt":   unixOr0(p.RetryAt),
-			"attempts":  p.Attempts,
-			"author":    l.person(p.AuthorID),
-			"created":   p.CreatedAt.Unix(),
-			"updated":   p.UpdatedAt.Unix(),
-			"published": unixOr0(p.PublishedAt),
-			"permalink": p.Permalink,
-			"error":     p.Error,
-			"media":     pics,
-			"tags":      p.Tags,
-			"problems":  s.standing(p, l.accounts[p.AccountID]),
+			"kind":          p.Kind,
+			"caption":       p.Caption,
+			"status":        p.Status,
+			"publishAt":     unixOr0(p.PublishAt),
+			"retryAt":       unixOr0(p.RetryAt),
+			"attempts":      p.Attempts,
+			"author":        l.person(p.AuthorID),
+			"created":       p.CreatedAt.Unix(),
+			"updated":       p.UpdatedAt.Unix(),
+			"published":     unixOr0(p.PublishedAt),
+			"permalink":     p.Permalink,
+			"error":         p.Error,
+			"media":         pics,
+			"tags":          p.Tags,
+			"collaborators": p.Collaborators,
+			"location":      p.Location,
+			"aiGenerated":   p.AIGenerated,
+			"problems":      s.standing(p, l.accounts[p.AccountID]),
 		},
 		Relationships: map[string]relationship{
 			"account": {Data: &identifier{Type: "accounts", ID: strconv.FormatInt(p.AccountID, 10)}},
@@ -365,12 +373,15 @@ type postDoc struct {
 	Type       string `json:"type"`
 	ID         string `json:"id"`
 	Attributes struct {
-		Kind      *string     `json:"kind"`
-		Caption   *string     `json:"caption"`
-		Status    *string     `json:"status"`
-		PublishAt *int64      `json:"publishAt"`
-		Media     *[]mediaRef `json:"media"`
-		Tags      *[]string   `json:"tags"`
+		Kind          *string     `json:"kind"`
+		Caption       *string     `json:"caption"`
+		Status        *string     `json:"status"`
+		PublishAt     *int64      `json:"publishAt"`
+		Media         *[]mediaRef `json:"media"`
+		Tags          *[]string   `json:"tags"`
+		Collaborators *[]string   `json:"collaborators"`
+		Location      *string     `json:"location"`
+		AIGenerated   *bool       `json:"aiGenerated"`
 	} `json:"attributes"`
 	Relationships struct {
 		Account *relationship `json:"account"`
@@ -408,6 +419,15 @@ func (d postDoc) over(in store.PostInput) (store.PostInput, error) {
 	if a.Tags != nil {
 		in.Tags = *a.Tags
 	}
+	if a.Collaborators != nil {
+		in.Collaborators = *a.Collaborators
+	}
+	if a.Location != nil {
+		in.Location = *a.Location
+	}
+	if a.AIGenerated != nil {
+		in.AIGenerated = *a.AIGenerated
+	}
 	return in, nil
 }
 
@@ -415,7 +435,8 @@ func (d postDoc) over(in store.PostInput) (store.PostInput, error) {
 func (d postDoc) onlyTags() bool {
 	a := d.Attributes
 	return a.Tags != nil && a.Kind == nil && a.Caption == nil && a.Status == nil && a.PublishAt == nil &&
-		a.Media == nil && d.Relationships.Account == nil
+		a.Media == nil && a.Collaborators == nil && a.Location == nil && a.AIGenerated == nil &&
+		d.Relationships.Account == nil
 }
 
 func (s *Server) v1CreatePost(w http.ResponseWriter, r *http.Request) {
@@ -464,10 +485,10 @@ func (s *Server) v1UpdatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	was := store.PostInput{
 		AccountID: p.AccountID, Kind: p.Kind, Caption: p.Caption, Status: p.Status, PublishAt: p.PublishAt,
-		Tags: p.Tags,
+		Tags: p.Tags, Collaborators: p.Collaborators, Location: p.Location, AIGenerated: p.AIGenerated,
 	}
 	for _, m := range p.Media {
-		was.Media = append(was.Media, store.MediaRef{ID: m.ID, AltText: m.AltText})
+		was.Media = append(was.Media, store.MediaRef{ID: m.ID, AltText: m.AltText, People: m.People})
 	}
 	input, err := req.Data.over(was)
 	if err == nil && input.Status == store.StatusFailed {
@@ -492,6 +513,29 @@ func (s *Server) v1Save(w http.ResponseWriter, r *http.Request, id string, input
 	default:
 		s.v1Answer(w, r, p.ID, http.StatusOK)
 	}
+}
+
+// v1CheckPost has Instagram make a post as it is kept, and leave it unpublished: whether Instagram
+// takes it, before it is queued. A write, though nothing here changes: Instagram is asked as the
+// account.
+func (s *Server) v1CheckPost(w http.ResponseWriter, r *http.Request) {
+	id, err := postID(r)
+	if err != nil {
+		s.failDoc(w, r, err)
+		return
+	}
+	p, err := s.store.Post(r.Context(), id)
+	if err != nil {
+		s.failDoc(w, r, err)
+		return
+	}
+	a, err := s.store.Account(r.Context(), p.AccountID)
+	if err != nil {
+		s.failDoc(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeDoc(w, http.StatusOK, document{Meta: checkOut(s.queue.CheckPost(r.Context(), a, p, callerOf(r).user.ID))})
 }
 
 func (s *Server) v1DeletePost(w http.ResponseWriter, r *http.Request) {

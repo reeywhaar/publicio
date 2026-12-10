@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import {
   getPostsById,
   postMedia,
   postPosts,
+  postPostsCheck,
   putPostsById,
   putPostsByIdTags,
 } from "@app/api/actions";
@@ -26,8 +28,10 @@ import type {
   Platform,
   Post,
   PostInput,
+  UserTag,
 } from "@app/api/types";
 import { Button } from "@app/components/Button";
+import { CheckDialog } from "@app/components/CheckDialog";
 import { useConfirm } from "@app/components/Confirm";
 import { CopyButton } from "@app/components/CopyButton";
 import { Dialog } from "@app/components/Dialog";
@@ -40,8 +44,8 @@ import { fieldLook, TextField } from "@app/components/TextField";
 import { fromLocalInput, toLocalInput, when as whenWords } from "@app/format";
 import { paths, type Open, type Tab, type Tag } from "@app/islands/app/route";
 import { TagLink } from "@app/islands/app/TagLink";
-import { counts, cropTo, ratio, shape } from "@app/rules";
-import { tagsOf, tagsText } from "@app/tags";
+import { counts, cropTo, fromCut, ratio, shape, toCut } from "@app/rules";
+import { tagsOf, tagsText, usernamesOf } from "@app/tags";
 
 /**
  * A post, in a dialog over the list: written, or looked at once it is out. Nothing is kept until
@@ -126,6 +130,7 @@ type Pic = {
   key: string;
   media?: Media;
   alt: string;
+  people: UserTag[];
   preview?: string;
   name?: string;
   error?: string;
@@ -162,12 +167,22 @@ function Editor({
   const [account, setAccount] = useState(post?.account.id ?? usable?.id ?? 0);
   const [kind, setKind] = useState(post?.kind ?? "post");
   const [caption, setCaption] = useState(post?.caption ?? "");
+  const [collaborators, setCollaborators] = useState(
+    post?.collaborators.join(", ") ?? "",
+  );
+  const [location, setLocation] = useState(post?.location ?? "");
+  const [ai, setAI] = useState(post?.aiGenerated ?? false);
   const [tags, setTags] = useState(() =>
     tagsText(post?.tags ?? (tag ? [tag] : [])),
   );
   const [pics, setPics] = useState<Pic[]>(
     () =>
-      post?.media.map((m) => ({ key: nextKey(), media: m, alt: m.alt })) ?? [],
+      post?.media.map((m) => ({
+        key: nextKey(),
+        media: m,
+        alt: m.alt,
+        people: m.people,
+      })) ?? [],
   );
   const [when, setWhen] = useState<When>(() => {
     if (!post) return "later";
@@ -213,7 +228,7 @@ function Editor({
       previews.current.push(preview);
       return {
         file: f,
-        pic: { key: nextKey(), alt: "", preview, name: f.name },
+        pic: { key: nextKey(), alt: "", people: [], preview, name: f.name },
       };
     });
     setPics((list) => [...list, ...added.map((a) => a.pic)]);
@@ -251,9 +266,12 @@ function Editor({
     status: when === "draft" ? "draft" : "queued",
     publishAt: when === "later" ? (fromLocalInput(at) ?? 0) : 0,
     media: pics.flatMap((p) =>
-      p.media ? [{ id: p.media.id, alt: p.alt.trim() }] : [],
+      p.media ? [{ id: p.media.id, alt: p.alt.trim(), people: p.people }] : [],
     ),
     tags: tagsOf(tags),
+    collaborators: usernamesOf(collaborators),
+    location: location.trim(),
+    aiGenerated: ai,
   });
 
   const save = useMutation({
@@ -269,6 +287,10 @@ function Editor({
       setProblems(err instanceof ApiError ? err.problems : []);
     },
   });
+
+  // What Instagram makes of the post as it is here, saved or not, published never.
+  const [checking, setChecking] = useState(false);
+  const check = useMutation({ mutationFn: () => postPostsCheck(input()) });
 
   const remove = useMutation({
     mutationFn: () => deletePostsById(post?.id ?? ""),
@@ -349,6 +371,15 @@ function Editor({
               Delete…
             </Button>
           ) : null}
+          <Button
+            disabled={uploading || !account}
+            onClick={() => {
+              setChecking(true);
+              check.mutate();
+            }}
+          >
+            Check
+          </Button>
           <Button onClick={leave}>Cancel</Button>
           <Button
             variant="solid"
@@ -453,6 +484,12 @@ function Editor({
             );
           }}
           onMove={move}
+          onPeople={(key, people) => {
+            touch();
+            setPics((list) =>
+              list.map((p) => (p.key === key ? { ...p, people } : p)),
+            );
+          }}
           onRemove={(key) => {
             touch();
             setPics((list) => list.filter((p) => p.key !== key));
@@ -472,6 +509,44 @@ function Editor({
           />
         </Field>
         {limits ? <CaptionCounts caption={caption} limits={limits} /> : null}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Collaborators" hint={collaboratorsHint}>
+            <TextField
+              className="w-full"
+              value={collaborators}
+              onChange={(e) => {
+                touch();
+                setCollaborators(e.target.value);
+              }}
+            />
+          </Field>
+          <Field label="Location" hint={locationHint}>
+            <TextField
+              className="w-full"
+              value={location}
+              onChange={(e) => {
+                touch();
+                setLocation(e.target.value);
+              }}
+            />
+          </Field>
+        </div>
+        <label className="-mt-1 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-brand"
+            checked={ai}
+            onChange={(e) => {
+              touch();
+              setAI(e.target.checked);
+            }}
+          />
+          Made with AI
+          <span className="text-xs text-muted">
+            · labelled &ldquo;AI info&rdquo; on Instagram
+          </span>
+        </label>
 
         <Group label="When">
           <div className="flex flex-wrap items-center gap-2">
@@ -522,6 +597,17 @@ function Editor({
           />
         </Field>
 
+        {checking ? (
+          <CheckDialog
+            title="Check post"
+            pending={check.isPending}
+            result={check.data}
+            error={check.error}
+            onAgain={() => check.mutate()}
+            onClose={() => setChecking(false)}
+          />
+        ) : null}
+
         {error ? (
           <div className="text-sm text-accent">
             {problems.length > 1 ? (
@@ -539,6 +625,28 @@ function Editor({
     </Dialog>
   );
 }
+
+const collaboratorsHint = (
+  <>
+    <p>
+      Up to three Instagram usernames, separated by commas. Each is invited to
+      share the post on their own profile, and does once they accept.
+    </p>
+  </>
+);
+
+const locationHint = (
+  <>
+    <p>
+      Instagram takes a place as its Facebook Page. Paste the Page&apos;s
+      address, or its ID, from the Page&apos;s About, under Page transparency.
+    </p>
+    <p>
+      An address with only the Page&apos;s name in it is not enough: Check says
+      whether Instagram takes it.
+    </p>
+  </>
+);
 
 const tagsHint = (
   <>
@@ -591,6 +699,7 @@ function Pictures({
   dragging,
   onAdd,
   onAlt,
+  onPeople,
   onMove,
   onRemove,
 }: {
@@ -600,12 +709,17 @@ function Pictures({
   dragging: boolean;
   onAdd: (files: File[]) => void;
   onAlt: (key: string, alt: string) => void;
+  /** Sets the people tagged on a picture. */
+  onPeople: (key: string, people: UserTag[]) => void;
   /** Moves a picture from one place to another, counted without it. */
   onMove: (from: number, to: number) => void;
   onRemove: (key: string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const max = limits?.mediaMax ?? 20;
+  // The picture people are being tagged on.
+  const [tagging, setTagging] = useState<string | null>(null);
+  const tagged = pics.find((p) => p.key === tagging && p.media);
   // The shape every picture is cut to: the cover's, within what the platform takes.
   const cover = pics[0]?.media;
   const cut =
@@ -760,6 +874,16 @@ function Pictures({
                       {cropped
                         ? ` · cropped to ${ratio(cw, ch)} when published`
                         : ""}
+                      {" · "}
+                      <button
+                        type="button"
+                        className="underline-offset-2 hover:text-fg hover:underline"
+                        onClick={() => setTagging(p.key)}
+                      >
+                        {p.people.length
+                          ? `${p.people.length} tagged`
+                          : "Tag people"}
+                      </button>
                     </>
                   ) : (
                     `Uploading ${p.name ?? ""}…`
@@ -772,6 +896,20 @@ function Pictures({
             </div>
           );
         })}
+        {tagged?.media ? (
+          <PeopleDialog
+            media={tagged.media}
+            alt={tagged.alt}
+            people={tagged.people}
+            cut={cut}
+            max={limits?.userTags ?? 20}
+            onDone={(people) => {
+              onPeople(tagged.key, people);
+              setTagging(null);
+            }}
+            onClose={() => setTagging(null)}
+          />
+        ) : null}
         <div>
           <input
             ref={picker}
@@ -797,6 +935,142 @@ function Pictures({
         </div>
       </div>
     </Group>
+  );
+}
+
+/**
+ * People tagged on a picture, placed where they are in it as it is published: pressed on, a point
+ * gets a number and a username to fill in. What is kept is the point in the picture as uploaded,
+ * which stays put whatever shape the post is cut to later.
+ */
+function PeopleDialog({
+  media: m,
+  alt,
+  people: was,
+  cut,
+  max,
+  onDone,
+  onClose,
+}: {
+  media: Media;
+  alt: string;
+  people: UserTag[];
+  /** The shape the picture is published in, NaN for its own. */
+  cut: number;
+  max: number;
+  onDone: (people: UserTag[]) => void;
+  onClose: () => void;
+}) {
+  const [people, setPeople] = useState(was);
+  const [fresh, setFresh] = useState(-1);
+  const to = Number.isNaN(cut) ? m.width / m.height : cut;
+  const [cw, ch] = cropTo(m.width, m.height, to);
+  const place = (e: MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const [x, y] = fromCut(
+      (e.clientX - r.left) / r.width,
+      (e.clientY - r.top) / r.height,
+      m.width,
+      m.height,
+      to,
+    );
+    setFresh(people.length);
+    setPeople([...people, { username: "", x, y }]);
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Tag people"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="solid"
+            onClick={() =>
+              onDone(
+                people.flatMap((t) => {
+                  const username = t.username.trim().replace(/^@/, "");
+                  return username ? [{ ...t, username }] : [];
+                }),
+              )
+            }
+          >
+            Done
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="text-muted">
+          {people.length >= max
+            ? `Instagram takes ${max} on a picture.`
+            : "Press where somebody is."}
+        </p>
+        <button
+          type="button"
+          aria-label="Tag somebody here"
+          disabled={people.length >= max}
+          onClick={place}
+          className="relative mx-auto block w-full max-w-sm cursor-crosshair overflow-hidden rounded bg-fill disabled:cursor-default"
+          style={{ aspectRatio: `${cw} / ${ch}` }}
+        >
+          <img
+            src={m.url}
+            alt={alt}
+            draggable={false}
+            className="size-full object-cover"
+          />
+          {people.map((t, i) => {
+            const [u, v] = toCut(t.x, t.y, m.width, m.height, to);
+            return (
+              <span
+                key={i}
+                className="absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/70 text-[10px] text-white ring-2 ring-white"
+                style={{ left: `${u * 100}%`, top: `${v * 100}%` }}
+              >
+                {i + 1}
+              </span>
+            );
+          })}
+        </button>
+        {people.length ? (
+          <ul className="flex flex-col gap-2">
+            {people.map((t, i) => (
+              <li key={i} className="flex items-center gap-2">
+                <span className="w-5 text-center text-xs text-muted tabular-nums">
+                  {i + 1}
+                </span>
+                <TextField
+                  className="w-full"
+                  aria-label={`Username of person ${i + 1}`}
+                  placeholder="username"
+                  autoFocus={i === fresh}
+                  value={t.username}
+                  onChange={(e) =>
+                    setPeople(
+                      people.map((p, j) =>
+                        j === i ? { ...p, username: e.target.value } : p,
+                      ),
+                    )
+                  }
+                  // In the post's form, where Enter would save the post.
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.preventDefault();
+                  }}
+                />
+                <IconButton
+                  label={`Untag person ${i + 1}`}
+                  onClick={() => setPeople(people.filter((_, j) => j !== i))}
+                >
+                  <CrossIcon />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
 
@@ -976,6 +1250,7 @@ function PostView({
         <p className="whitespace-pre-wrap break-words">
           {post.caption || <span className="text-faint">No caption</span>}
         </p>
+        <PostExtras post={post} />
         <div className="flex flex-wrap items-center gap-1.5">
           {post.tags.map((t) => (
             <TagLink key={t} tag={t} href={paths.posts(tab, null, t)} />
@@ -993,6 +1268,22 @@ function PostView({
       </div>
     </Dialog>
   );
+}
+
+/** What a post carried beside its pictures and caption, when it carried anything. */
+function PostExtras({ post }: { post: Post }) {
+  const people = post.media.reduce((n, m) => n + m.people.length, 0);
+  const parts = [
+    post.collaborators.length
+      ? `with ${post.collaborators.map((c) => `@${c}`).join(", ")}`
+      : "",
+    people ? `${people} tagged` : "",
+    post.location ? `location ${post.location}` : "",
+    post.aiGenerated ? "made with AI" : "",
+  ].filter(Boolean);
+  return parts.length ? (
+    <p className="text-muted">{parts.join(" · ")}</p>
+  ) : null;
 }
 
 /** A post's tags and nothing else, which a post that is out takes as well as one that is not. */

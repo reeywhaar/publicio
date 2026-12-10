@@ -53,3 +53,42 @@ export function ratio(width: number, height: number): string {
   if (Math.abs(r - 1) < 0.01) return "1:1";
   return r >= 1 ? `${r.toFixed(2)}:1` : `1:${(1 / r).toFixed(2)}`;
 }
+
+/** A number brought within 0 to 1. */
+const at = (n: number) => Math.min(Math.max(n, 0), 1);
+
+/**
+ * A point of a picture as it was uploaded, from a point of its cut to a shape about its middle:
+ * each from 0 to 1 across and down. What is kept for a person tagged, wherever the cut moves.
+ */
+export function fromCut(
+  u: number,
+  v: number,
+  width: number,
+  height: number,
+  to: number,
+): [number, number] {
+  const [w, h] = cropTo(width, height, to);
+  return [
+    at(((width - w) / 2 + u * w) / width),
+    at(((height - h) / 2 + v * h) / height),
+  ];
+}
+
+/**
+ * Where a point of a picture as uploaded is in its cut: at the nearest edge of the cut when it is
+ * in what is cut away, as the server moves it when it publishes.
+ */
+export function toCut(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  to: number,
+): [number, number] {
+  const [w, h] = cropTo(width, height, to);
+  return [
+    at((x * width - (width - w) / 2) / w),
+    at((y * height - (height - h) / 2) / h),
+  ];
+}

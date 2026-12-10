@@ -58,6 +58,10 @@ func (s *site) Check(ctx context.Context, a store.Account, by int64) publish.Che
 	return s.pub.Check(ctx, a, by)
 }
 
+func (s *site) CheckPost(ctx context.Context, a store.Account, post store.Post, by int64) publish.Check {
+	return s.pub.CheckPost(ctx, a, post, by)
+}
+
 func newSite(t *testing.T) *site {
 	t.Helper()
 	dir := t.TempDir()
@@ -796,5 +800,71 @@ func TestTagsTieAPostToItsTwinAndAreChangedOnceItIsOut(t *testing.T) {
 	}
 	if list := b.do("GET", "/api/posts?tag=launch", nil).json(t); list["total"] != 0.0 {
 		t.Fatalf("still tagged: %v", list)
+	}
+}
+
+func TestAPostCarriesPeopleCollaboratorsALocationAndTheAILabelAndIsCheckedUnpublished(t *testing.T) {
+	s := newSite(t)
+	b := s.signedIn()
+	b.connect()
+	agent := s.token("write")
+	pic := b.do("POST", "/api/media", picture(t, 1080, 1080)).json(t)["media"].(map[string]any)["id"].(string)
+	body := map[string]any{
+		"account": 1, "caption": "Friends", "status": "draft",
+		"media":         []map[string]any{{"id": pic, "alt": "", "people": []map[string]any{{"username": "@Ada", "x": 0.25, "y": 0.75}}}},
+		"collaborators": []string{"Bob.Studio"},
+		"location":      "https://www.facebook.com/profile.php?id=123456789",
+		"aiGenerated":   true,
+	}
+
+	// The interface checks what it has, saved or not: nothing is kept, and nothing published.
+	res := b.do("POST", "/api/posts/check", body)
+	if res.status != 200 || res.json(t)["ok"] != true {
+		t.Fatalf("check unsaved: %d %s", res.status, res.body)
+	}
+	if list := b.do("GET", "/api/posts", nil).json(t); list["total"] != 0.0 || s.ig.PublishedCount() != 0 {
+		t.Fatalf("a check kept or published something: %v", list)
+	}
+
+	made := b.do("POST", "/api/posts", body)
+	if made.status != 201 {
+		t.Fatalf("create: %d %s", made.status, made.body)
+	}
+	post := made.json(t)["post"].(map[string]any)
+	people := post["media"].([]any)[0].(map[string]any)["people"].([]any)
+	if post["location"] != "123456789" || post["aiGenerated"] != true || post["collaborators"].([]any)[0] != "bob.studio" ||
+		len(people) != 1 || people[0].(map[string]any)["username"] != "ada" || people[0].(map[string]any)["x"] != 0.25 {
+		t.Fatalf("post: %v", post)
+	}
+	id := post["id"].(string)
+
+	got := agent.do("GET", "/api/v1/posts/"+id, nil).json(t)["data"].(map[string]any)["attributes"].(map[string]any)
+	if got["location"] != "123456789" || got["media"].([]any)[0].(map[string]any)["people"].([]any)[0].(map[string]any)["y"] != 0.75 {
+		t.Fatalf("v1: %v", got)
+	}
+	// A PATCH of the caption leaves the rest as it was.
+	patched := agent.doc("PATCH", "/api/v1/posts/"+id, map[string]any{"data": map[string]any{
+		"type": "posts", "id": id, "attributes": map[string]any{"caption": "Changed"},
+	}}).json(t)["data"].(map[string]any)["attributes"].(map[string]any)
+	if patched["location"] != "123456789" || len(patched["media"].([]any)[0].(map[string]any)["people"].([]any)) != 1 {
+		t.Fatalf("a PATCH changed what it did not name: %v", patched)
+	}
+
+	checked := agent.do("POST", "/api/v1/posts/"+id+"/check", nil)
+	if checked.status != 200 || checked.json(t)["meta"].(map[string]any)["ok"] != true {
+		t.Fatalf("v1 check: %d %s", checked.status, checked.body)
+	}
+	if s.ig.PublishedCount() != 0 {
+		t.Fatal("a check published")
+	}
+
+	body["status"] = "queued"
+	body["collaborators"] = []string{"not a name"}
+	if res := b.do("POST", "/api/posts", body); res.status != 422 || !strings.Contains(res.body, "not an Instagram username") {
+		t.Fatalf("a collaborator that is no username, queued: %d %s", res.status, res.body)
+	}
+	body["media"] = []map[string]any{{"id": pic, "people": []map[string]any{{"username": "ada", "x": 1.5, "y": 0}}}}
+	if res := b.do("POST", "/api/posts", body); res.status != 400 {
+		t.Fatalf("somebody off the picture: %d %s", res.status, res.body)
 	}
 }

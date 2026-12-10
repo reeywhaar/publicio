@@ -33,10 +33,11 @@ import (
 const bodyMax = 1 << 20
 
 // Queue is the publisher, as far as a request can ask anything of it: to look now, and to try
-// everything publishing to an account takes but publishing.
+// everything publishing to an account, or a post, takes but publishing.
 type Queue interface {
 	Wake()
 	Check(ctx context.Context, a store.Account, by int64) publish.Check
+	CheckPost(ctx context.Context, a store.Account, post store.Post, by int64) publish.Check
 }
 
 // Server holds what every handler needs.
@@ -146,6 +147,7 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, lib *m
 	s.mux.Handle("GET /api/media/{id}", s.requireSession(s.getMedia))
 	s.mux.Handle("GET /api/posts", s.requireSession(s.listPosts))
 	s.mux.Handle("POST /api/posts", s.requireSession(s.createPost))
+	s.mux.Handle("POST /api/posts/check", s.requireSession(s.checkDraft))
 	s.mux.Handle("GET /api/posts/{id}", s.requireSession(s.getPost))
 	s.mux.Handle("PUT /api/posts/{id}", s.requireSession(s.updatePost))
 	s.mux.Handle("PUT /api/posts/{id}/tags", s.requireSession(s.putTags))

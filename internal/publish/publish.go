@@ -126,7 +126,7 @@ func (p *Publisher) publish(ctx context.Context, post store.Post) {
 	case a.Platform != store.PlatformInstagram:
 		err = fmt.Errorf("publicio does not publish to %s", a.Platform)
 	default:
-		if problems := instagram.Check(post.Kind, post.Caption, pictures(post)); len(problems) > 0 {
+		if problems := instagram.Check(post.Kind, pictures(post), extras(post)); len(problems) > 0 {
 			err = errors.New(strings.Join(problems, " "))
 			break
 		}
@@ -238,7 +238,8 @@ func (p *Publisher) container(ctx context.Context, token, user string, post stor
 		if err != nil {
 			return "", err
 		}
-		return p.ig.CreateImage(ctx, token, user, img, post.Caption, false)
+		post := extras(post)
+		return p.ig.CreateImage(ctx, token, user, img, &post)
 	}
 	children := make([]string, 0, len(post.Media))
 	for _, m := range post.Media {
@@ -246,7 +247,7 @@ func (p *Publisher) container(ctx context.Context, token, user string, post stor
 		if err != nil {
 			return "", err
 		}
-		child, err := p.ig.CreateImage(ctx, token, user, img, "", true)
+		child, err := p.ig.CreateImage(ctx, token, user, img, nil)
 		if err != nil {
 			return "", err
 		}
@@ -255,11 +256,18 @@ func (p *Publisher) container(ctx context.Context, token, user string, post stor
 		}
 		children = append(children, child)
 	}
-	return p.ig.CreateCarousel(ctx, token, user, children, post.Caption)
+	return p.ig.CreateCarousel(ctx, token, user, children, extras(post))
+}
+
+// extras are what a post carries beside its pictures, as Instagram is given them.
+func extras(post store.Post) instagram.Extras {
+	return instagram.Extras{
+		Caption: post.Caption, Location: post.Location, Collaborators: post.Collaborators, AIGenerated: post.AIGenerated,
+	}
 }
 
 // image is a picture as Instagram is given it: cut to the post's shape about its middle, when it
-// is not in it already.
+// is not in it already, with the people tagged on it where they are in what is left.
 func (p *Publisher) image(m store.PostMedia, shape float64) (instagram.Image, error) {
 	name := m.ID
 	if w, h := instagram.CropTo(m.Width, m.Height, shape); w != m.Width || h != m.Height {
@@ -268,7 +276,12 @@ func (p *Publisher) image(m store.PostMedia, shape float64) (instagram.Image, er
 			return instagram.Image{}, err
 		}
 	}
-	return instagram.Image{URL: MediaURL(p.base, name), AltText: m.AltText}, nil
+	img := instagram.Image{URL: MediaURL(p.base, name), AltText: m.AltText}
+	for _, t := range m.People {
+		x, y := instagram.TagAt(t.X, t.Y, m.Width, m.Height, shape)
+		img.People = append(img.People, instagram.UserTag{Username: t.Username, X: x, Y: y})
+	}
+	return img, nil
 }
 
 // MediaURL is where a picture is fetched from, by a platform and the interface alike.
@@ -312,6 +325,9 @@ func pictures(post store.Post) []instagram.Picture {
 	out := make([]instagram.Picture, len(post.Media))
 	for i, m := range post.Media {
 		out[i] = instagram.Picture{Width: m.Width, Height: m.Height, AltText: m.AltText}
+		for _, t := range m.People {
+			out[i].People = append(out[i].People, t.Username)
+		}
 	}
 	return out
 }

@@ -119,13 +119,8 @@ func (s *Server) checkAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	c := s.queue.Check(r.Context(), a, callerOf(r).user.ID)
-	steps := make([]map[string]any, len(c.Steps))
-	for i, st := range c.Steps {
-		steps[i] = map[string]any{"name": st.Name, "ok": st.OK, "said": st.Said}
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": c.OK, "steps": steps})
+	writeJSON(w, http.StatusOK, checkOut(s.queue.Check(r.Context(), a, callerOf(r).user.ID)))
 }
 
 // removeAccount deletes an account and every post of it from here. What was published stays on

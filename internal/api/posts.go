@@ -112,6 +112,7 @@ func (s *Server) postOut(p store.Post, l lookups) map[string]any {
 	for i, m := range p.Media {
 		out := s.mediaOut(m.Media)
 		out["alt"] = m.AltText
+		out["people"] = m.People
 		pics[i] = out
 	}
 	return map[string]any{
@@ -120,21 +121,24 @@ func (s *Server) postOut(p store.Post, l lookups) map[string]any {
 			"id": a.ID, "platform": a.Platform, "username": a.Username, "picture": a.PictureURL,
 			"state": a.State(s.store.Now()),
 		},
-		"kind":      p.Kind,
-		"caption":   p.Caption,
-		"status":    p.Status,
-		"publishAt": unixOr0(p.PublishAt),
-		"retryAt":   unixOr0(p.RetryAt),
-		"attempts":  p.Attempts,
-		"author":    l.person(p.AuthorID),
-		"created":   p.CreatedAt.Unix(),
-		"updated":   p.UpdatedAt.Unix(),
-		"published": unixOr0(p.PublishedAt),
-		"permalink": p.Permalink,
-		"error":     p.Error,
-		"media":     pics,
-		"tags":      p.Tags,
-		"problems":  s.standing(p, a),
+		"kind":          p.Kind,
+		"caption":       p.Caption,
+		"status":        p.Status,
+		"publishAt":     unixOr0(p.PublishAt),
+		"retryAt":       unixOr0(p.RetryAt),
+		"attempts":      p.Attempts,
+		"author":        l.person(p.AuthorID),
+		"created":       p.CreatedAt.Unix(),
+		"updated":       p.UpdatedAt.Unix(),
+		"published":     unixOr0(p.PublishedAt),
+		"permalink":     p.Permalink,
+		"error":         p.Error,
+		"media":         pics,
+		"tags":          p.Tags,
+		"collaborators": p.Collaborators,
+		"location":      p.Location,
+		"aiGenerated":   p.AIGenerated,
+		"problems":      s.standing(p, a),
 	}
 }
 
@@ -157,8 +161,13 @@ func problems(a store.Account, p store.Post, now time.Time) []string {
 		pics := make([]instagram.Picture, len(p.Media))
 		for i, m := range p.Media {
 			pics[i] = instagram.Picture{Width: m.Width, Height: m.Height, AltText: m.AltText}
+			for _, t := range m.People {
+				pics[i].People = append(pics[i].People, t.Username)
+			}
 		}
-		out = append(out, instagram.Check(p.Kind, p.Caption, pics)...)
+		out = append(out, instagram.Check(p.Kind, pics, instagram.Extras{
+			Caption: p.Caption, Location: p.Location, Collaborators: p.Collaborators, AIGenerated: p.AIGenerated,
+		})...)
 	}
 	return out
 }
@@ -269,24 +278,38 @@ func (s *Server) answerPost(w http.ResponseWriter, r *http.Request, id string, s
 
 // postBody is a post as the interface writes it, whole.
 type postBody struct {
-	Account   int64      `json:"account"`
-	Kind      string     `json:"kind"`
-	Caption   string     `json:"caption"`
-	Status    string     `json:"status"`
-	PublishAt int64      `json:"publishAt"`
-	Media     []mediaRef `json:"media"`
-	Tags      []string   `json:"tags"`
+	Account       int64      `json:"account"`
+	Kind          string     `json:"kind"`
+	Caption       string     `json:"caption"`
+	Status        string     `json:"status"`
+	PublishAt     int64      `json:"publishAt"`
+	Media         []mediaRef `json:"media"`
+	Tags          []string   `json:"tags"`
+	Collaborators []string   `json:"collaborators"`
+	Location      string     `json:"location"`
+	AIGenerated   bool       `json:"aiGenerated"`
 }
 
+func (b postBody) input() store.PostInput {
+	return store.PostInput{
+		AccountID: b.Account, Kind: b.Kind, Caption: b.Caption, Status: b.Status,
+		PublishAt: fromUnix(b.PublishAt), Media: refs(b.Media), Tags: b.Tags,
+		Collaborators: b.Collaborators, Location: b.Location, AIGenerated: b.AIGenerated,
+	}
+}
+
+// mediaRef is a picture as a post is written with it: its description, and the people tagged on
+// it at points from 0 to 1 across and down the picture as it was uploaded.
 type mediaRef struct {
-	ID  string `json:"id"`
-	Alt string `json:"alt"`
+	ID     string          `json:"id"`
+	Alt    string          `json:"alt"`
+	People []store.UserTag `json:"people"`
 }
 
 func refs(list []mediaRef) []store.MediaRef {
 	out := make([]store.MediaRef, len(list))
 	for i, m := range list {
-		out[i] = store.MediaRef{ID: m.ID, AltText: m.Alt}
+		out[i] = store.MediaRef{ID: m.ID, AltText: m.Alt, People: m.People}
 	}
 	return out
 }
@@ -306,21 +329,11 @@ func (s *Server) savePost(ctx context.Context, id string, author int64, in store
 	if in.Kind == "" {
 		in.Kind = instagram.KindPost
 	}
+	in.Location = instagram.LocationID(in.Location)
 	if in.Status == store.StatusQueued {
-		a, err := s.store.Account(ctx, in.AccountID)
-		if errors.Is(err, store.ErrNotFound) {
-			return store.Post{}, nil, store.Invalid("There is no account %d.", in.AccountID)
-		}
+		a, p, err := s.unsaved(ctx, in)
 		if err != nil {
 			return store.Post{}, nil, err
-		}
-		p := store.Post{Kind: in.Kind, Caption: in.Caption}
-		for _, ref := range in.Media {
-			m, err := s.store.GetMedia(ctx, ref.ID)
-			if err != nil {
-				return store.Post{}, nil, store.Invalid("There is no picture %s; upload it first.", ref.ID)
-			}
-			p.Media = append(p.Media, store.PostMedia{Media: m, AltText: ref.AltText})
 		}
 		if list := problems(a, p, s.store.Now()); len(list) > 0 {
 			return store.Post{}, list, nil
@@ -345,6 +358,63 @@ func (s *Server) savePost(ctx context.Context, id string, author int64, in store
 	return p, nil, nil
 }
 
+// unsaved is a post as it would be once written, and its account: for saying what keeps it from
+// being published, and checking it with Instagram, before it is kept, or without its being.
+func (s *Server) unsaved(ctx context.Context, in store.PostInput) (store.Account, store.Post, error) {
+	if in.Kind == "" {
+		in.Kind = instagram.KindPost
+	}
+	in.Location = instagram.LocationID(in.Location)
+	in, err := store.Tidy(in)
+	if err != nil {
+		return store.Account{}, store.Post{}, err
+	}
+	a, err := s.store.Account(ctx, in.AccountID)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Account{}, store.Post{}, store.Invalid("There is no account %d.", in.AccountID)
+	}
+	if err != nil {
+		return store.Account{}, store.Post{}, err
+	}
+	p := store.Post{
+		AccountID: a.ID, Kind: in.Kind, Caption: in.Caption, Tags: in.Tags,
+		Collaborators: in.Collaborators, Location: in.Location, AIGenerated: in.AIGenerated,
+	}
+	for _, ref := range in.Media {
+		m, err := s.store.GetMedia(ctx, ref.ID)
+		if err != nil {
+			return store.Account{}, store.Post{}, store.Invalid("There is no picture %s; upload it first.", ref.ID)
+		}
+		p.Media = append(p.Media, store.PostMedia{Media: m, AltText: ref.AltText, People: ref.People})
+	}
+	return a, p, nil
+}
+
+// checkDraft has Instagram make a post as the interface has it now, saved or not, and leave it
+// unpublished: whether Instagram takes it, pictures, people, location and all.
+func (s *Server) checkDraft(w http.ResponseWriter, r *http.Request) {
+	var req postBody
+	if !decode(w, r, &req) {
+		return
+	}
+	a, p, err := s.unsaved(r.Context(), req.input())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, checkOut(s.queue.CheckPost(r.Context(), a, p, callerOf(r).user.ID)))
+}
+
+// checkOut is a check as the API says it.
+func checkOut(c publish.Check) map[string]any {
+	steps := make([]map[string]any, len(c.Steps))
+	for i, st := range c.Steps {
+		steps[i] = map[string]any{"name": st.Name, "ok": st.OK, "said": st.Said}
+	}
+	return map[string]any{"ok": c.OK, "steps": steps}
+}
+
 func (s *Server) createPost(w http.ResponseWriter, r *http.Request) { s.writePost(w, r, "") }
 
 func (s *Server) updatePost(w http.ResponseWriter, r *http.Request) {
@@ -361,11 +431,7 @@ func (s *Server) writePost(w http.ResponseWriter, r *http.Request, id string) {
 	if !decode(w, r, &req) {
 		return
 	}
-	in := store.PostInput{
-		AccountID: req.Account, Kind: req.Kind, Caption: req.Caption, Status: req.Status,
-		PublishAt: fromUnix(req.PublishAt), Media: refs(req.Media), Tags: req.Tags,
-	}
-	p, list, err := s.savePost(r.Context(), id, callerOf(r).user.ID, in)
+	p, list, err := s.savePost(r.Context(), id, callerOf(r).user.ID, req.input())
 	switch {
 	case err != nil:
 		s.fail(w, r, err)

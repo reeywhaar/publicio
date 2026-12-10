@@ -1,7 +1,7 @@
 import { ApiError, query, request } from "@app/api/transport";
 import type {
   Account,
-  AccountCheck,
+  Check,
   LinkInfo,
   MadeLink,
   Me,
@@ -138,7 +138,7 @@ export const postAccountsDisconnect = (id: number) =>
 
 /** Tries everything publishing to an account takes, short of publishing: up to half a minute. */
 export const postAccountsCheck = (id: number) =>
-  request<AccountCheck>(`/api/accounts/${id}/check`, { method: "POST" });
+  request<Check>(`/api/accounts/${id}/check`, { method: "POST" });
 
 export const deleteAccountsById = (id: number) =>
   request<void>(`/api/accounts/${id}`, { method: "DELETE" });
@@ -159,6 +159,13 @@ export const getPostsById = (id: string) =>
 
 export const postPosts = (body: PostInput) =>
   request<{ post: Post }>("/api/posts", { method: "POST", body });
+
+/**
+ * Has Instagram make a post as the editor has it, saved or not, and leave it unpublished: up to a
+ * minute.
+ */
+export const postPostsCheck = (body: PostInput) =>
+  request<Check>("/api/posts/check", { method: "POST", body });
 
 export const putPostsById = (id: string, body: PostInput) =>
   request<{ post: Post }>(`/api/posts/${id}`, { method: "PUT", body });

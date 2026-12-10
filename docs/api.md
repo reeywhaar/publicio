@@ -29,6 +29,11 @@ What JSON:API asks, and what this adds:
 - A post's `tags` tie it to others: the same tag on a post to Instagram and on its twin elsewhere.
   They are publicio's and go to no platform. A tag is kept lowercase, its spaces single, once per
   post, in the order written; it has no comma, is at most 50 characters, and a post has at most 20.
+- A picture's `people` are the accounts tagged on it, `[{username, x, y}]`, x and y from 0 to 1
+  across and down the picture as it was uploaded: publicio moves each into the crop it publishes.
+  A post's `collaborators` are up to three usernames invited to share it, its `location` a
+  Facebook Page's id (a Page's address with the id in it is taken, and kept as the id), and
+  `aiGenerated` labels it as made with AI. Usernames are kept without their `@`, in lowercase.
 - Query parameters are `filter[status]` (one or more, separated by commas), `filter[account]`,
   `filter[tag]` (one, in any case), `page[size]` (1 to 200, 50 by default) and `page[offset]`.
   `links.next` is the page after, where there is one; `meta.total` is how many match, `meta.totals`
@@ -62,6 +67,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/vnd.api+jso
 | `GET /api/v1/posts/{id}` | read | one post; `attributes.problems` say what keeps it from being published |
 | `PATCH /api/v1/posts/{id}` | write | a draft, a queued post or a failed one; `409` once it is going or out, but for `tags` alone |
 | `DELETE /api/v1/posts/{id}` | write | deleted from here; one published stays on its platform |
+| `POST /api/v1/posts/{id}/check` | write | Instagram makes the post as it is kept and leaves it unpublished: `meta: {ok, steps}` |
 
 ## Refusals
 
@@ -112,11 +118,14 @@ it was typed: in capitals, with hyphens or spaces, with O, I and L for 0, 1 and 
 
 A post is `{id, account: {id, platform, username, picture, state}, kind, caption, status,
 publishAt, retryAt, attempts, author, created, updated, published, permalink, error, media: [{id,
-url, width, height, bytes, created, alt}], tags, problems}`. See [publishing.md](publishing.md).
+url, width, height, bytes, created, alt, people}], tags, collaborators, location, aiGenerated,
+problems}`. See [publishing.md](publishing.md).
 
 `GET /api/posts?status=&account=&tag=&limit=&offset=` — `{posts, total, totals}`, `totals` being
 of the posts the account and the tag match. `POST /api/posts` — `201 {post}`, from `{account, kind,
-caption, status, publishAt, media: [{id, alt}], tags}`, the whole post. `GET /api/posts/{id}` —
+caption, status, publishAt, media: [{id, alt, people}], tags, collaborators, location, aiGenerated}`,
+the whole post. `POST /api/posts/check` — the same, saved or not, made by Instagram and left
+unpublished: `{ok, steps: [{name, ok, said}]}`, up to a minute. `GET /api/posts/{id}` —
 `{post}`. `PUT /api/posts/{id}` — the whole post again: `{post}`. `PUT /api/posts/{id}/tags` —
 `{tags}`, the post's tags and nothing else, whatever its status: `{post}`. `DELETE /api/posts/{id}`
 — `204`.

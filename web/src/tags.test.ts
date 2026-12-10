@@ -1,4 +1,4 @@
-import { tagsOf, tagsText } from "@app/tags";
+import { tagsOf, tagsText, usernamesOf } from "@app/tags";
 
 describe("tags", () => {
   it("reads a field of tags as the server keeps them", () => {
@@ -15,5 +15,16 @@ describe("tags", () => {
       "spring sale",
       "launch",
     ]);
+  });
+});
+
+describe("usernames", () => {
+  it("reads them however they are typed, as the server keeps them", () => {
+    expect(usernamesOf(" @Ada.Studio, bob_x  @ada.studio,,carol ")).toEqual([
+      "ada.studio",
+      "bob_x",
+      "carol",
+    ]);
+    expect(usernamesOf("")).toEqual([]);
   });
 });

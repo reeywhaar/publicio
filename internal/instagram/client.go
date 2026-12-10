@@ -222,33 +222,71 @@ func (c *Client) PublishingLimit(ctx context.Context, token, userID string) (int
 	return out.Data[0].Usage, out.Data[0].Config.Total, nil
 }
 
-// Image is a picture to publish, at an address Instagram fetches it from.
+// Image is a picture to publish, at an address Instagram fetches it from, with the people tagged
+// on it.
 type Image struct {
 	URL     string
 	AltText string
+	People  []UserTag
 }
 
-// CreateImage makes a container for one picture: a post of its own with a caption, or an item of
-// a carousel, which has none.
-func (c *Client) CreateImage(ctx context.Context, token, userID string, img Image, caption string, carouselItem bool) (string, error) {
+// UserTag is somebody tagged on a picture: their username, at a point from 0 to 1 across and down
+// the picture as it is published.
+type UserTag struct {
+	Username string  `json:"username"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+}
+
+// Extras are what a post carries beside its pictures: on a post of one picture, that picture's
+// container has them, and on a carousel, the carousel's, as no item may.
+type Extras struct {
+	Caption string
+	// Location is a Facebook Page's id, of a Page with a place.
+	Location      string
+	Collaborators []string
+	AIGenerated   bool
+}
+
+func (e Extras) into(form url.Values) {
+	if e.Caption != "" {
+		form.Set("caption", e.Caption)
+	}
+	if e.Location != "" {
+		form.Set("location_id", e.Location)
+	}
+	if len(e.Collaborators) > 0 {
+		raw, _ := json.Marshal(e.Collaborators)
+		form.Set("collaborators", string(raw))
+	}
+	if e.AIGenerated {
+		form.Set("is_ai_generated", "true")
+	}
+}
+
+// CreateImage makes a container for one picture: a post of its own, or, with no post, an item of a
+// carousel.
+func (c *Client) CreateImage(ctx context.Context, token, userID string, img Image, post *Extras) (string, error) {
 	form := url.Values{"image_url": {img.URL}}
 	if img.AltText != "" {
 		form.Set("alt_text", img.AltText)
 	}
-	if carouselItem {
+	if len(img.People) > 0 {
+		raw, _ := json.Marshal(img.People)
+		form.Set("user_tags", string(raw))
+	}
+	if post == nil {
 		form.Set("is_carousel_item", "true")
-	} else if caption != "" {
-		form.Set("caption", caption)
+	} else {
+		post.into(form)
 	}
 	return c.create(ctx, token, userID, form)
 }
 
-// CreateCarousel makes a container of the items' containers, in order, with the post's caption.
-func (c *Client) CreateCarousel(ctx context.Context, token, userID string, children []string, caption string) (string, error) {
+// CreateCarousel makes a container of the items' containers, in order, with what the post carries.
+func (c *Client) CreateCarousel(ctx context.Context, token, userID string, children []string, post Extras) (string, error) {
 	form := url.Values{"media_type": {"CAROUSEL"}, "children": {strings.Join(children, ",")}}
-	if caption != "" {
-		form.Set("caption", caption)
-	}
+	post.into(form)
 	return c.create(ctx, token, userID, form)
 }
 

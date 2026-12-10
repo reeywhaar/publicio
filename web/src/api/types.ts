@@ -101,8 +101,11 @@ export type Account = {
   connectedBy: Person;
 };
 
-/** How trying an account went: each step taken, up to the first that failed. */
-export type AccountCheck = {
+/**
+ * How trying an account or a post the way publishing would, short of publishing, went: each step
+ * taken, up to the first that failed.
+ */
+export type Check = {
   ok: boolean;
   steps: { name: string; ok: boolean; said: string }[];
 };
@@ -118,7 +121,16 @@ export type Limits = {
   mediaMax: number;
   ratioMin: number;
   ratioMax: number;
+  /** The most people tagged on a picture, and collaborators on a post. */
+  userTags: number;
+  collaborators: number;
 };
+
+/**
+ * Somebody tagged on a picture: a username, at a point from 0 to 1 across and down the picture
+ * as it was uploaded. The server moves it into the crop it publishes.
+ */
+export type UserTag = { username: string; x: number; y: number };
 
 export type Platform = {
   id: string;
@@ -169,9 +181,15 @@ export type Post = {
   published: number;
   permalink: string;
   error: string;
-  media: (Media & { alt: string })[];
+  media: (Media & { alt: string; people: UserTag[] })[];
   /** What ties it to other posts, as its twin on another platform: lowercase, in order. */
   tags: string[];
+  /** Usernames invited to share it on their own profiles. */
+  collaborators: string[];
+  /** A Facebook Page's id, of the place it is from; "" for none. */
+  location: string;
+  /** Whether Instagram labels it as made with AI. */
+  aiGenerated: boolean;
   /** What keeps it from being published now. */
   problems: string[];
 };
@@ -183,8 +201,11 @@ export type PostInput = {
   status: "draft" | "queued";
   /** 0 for at once, when queued. */
   publishAt: number;
-  media: { id: string; alt: string }[];
+  media: { id: string; alt: string; people: UserTag[] }[];
   tags: string[];
+  collaborators: string[];
+  location: string;
+  aiGenerated: boolean;
 };
 
 export type PostList = {

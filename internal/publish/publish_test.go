@@ -420,3 +420,91 @@ func TestACheckStopsAtWhatFailsAndSaysWhy(t *testing.T) {
 		t.Fatalf("a dead token found by a check left the account %s", got.State(w.now))
 	}
 }
+
+// extraPost is a post with everything beside its pictures and caption: people tagged on its
+// pictures, collaborators, a location and the AI label.
+func (w *world) extraPost(a store.Account, pics ...store.MediaRef) store.Post {
+	p, err := w.st.CreatePost(context.Background(), w.user.ID, store.PostInput{
+		AccountID: a.ID, Kind: instagram.KindPost, Caption: "With friends", Status: store.StatusQueued, Media: pics,
+		Collaborators: []string{"@Friend.Studio"}, Location: "123456789", AIGenerated: true,
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
+}
+
+func (w *world) published() standin.Container {
+	for _, id := range w.ig.Published {
+		return w.ig.Container(id)
+	}
+	w.t.Fatal("nothing published")
+	return standin.Container{}
+}
+
+func TestAPictureOfItsOwnCarriesEverythingTheTagsWhereTheyAreInItsCut(t *testing.T) {
+	w := newWorld(t)
+	a := w.account()
+	tall := w.picture(1440, 2793)
+	// At the middle across, and at the top of what is left once it is cut to 4:5.
+	tall.People = []store.UserTag{{Username: "ada", X: 0.5, Y: 0.5}, {Username: "bob", X: 0.5, Y: 496.5 / 2793}}
+	p := w.extraPost(a, tall)
+	w.p.Drain(context.Background())
+	if got := w.post(p.ID); got.Status != store.StatusPublished {
+		t.Fatalf("post: %+v", got)
+	}
+	c := w.published()
+	if c.Location != "123456789" || len(c.Collaborators) != 1 || c.Collaborators[0] != "friend.studio" || !c.AIGenerated || c.Caption != "With friends" {
+		t.Fatalf("container: %+v", c)
+	}
+	if len(c.People) != 2 || c.People[0] != (standin.Tag{Username: "ada", X: 0.5, Y: 0.5}) ||
+		c.People[1].Username != "bob" || c.People[1].Y > 0.001 {
+		t.Fatalf("people: %+v", c.People)
+	}
+}
+
+func TestACarouselTagsEachItemAndCarriesTheRestItself(t *testing.T) {
+	w := newWorld(t)
+	a := w.account()
+	first, second := w.picture(1080, 1080), w.picture(1080, 1080)
+	second.People = []store.UserTag{{Username: "ada", X: 0.2, Y: 0.8}}
+	w.extraPost(a, first, second)
+	w.p.Drain(context.Background())
+	c := w.published()
+	if len(c.Children) != 2 || c.Location != "123456789" || !c.AIGenerated || len(c.Collaborators) != 1 || len(c.People) != 0 {
+		t.Fatalf("carousel: %+v", c)
+	}
+	one, two := w.ig.Container(c.Children[0]), w.ig.Container(c.Children[1])
+	if len(one.People) != 0 || len(two.People) != 1 || two.People[0].Username != "ada" ||
+		two.Location != "" || len(two.Collaborators) != 0 || two.AIGenerated {
+		t.Fatalf("items: %+v, %+v", one, two)
+	}
+}
+
+func TestAPostsCheckMakesItAsPublishingWouldAndPublishesNothing(t *testing.T) {
+	w := newWorld(t)
+	a := w.account()
+	pic := w.picture(1080, 1080)
+	pic.People = []store.UserTag{{Username: "ada", X: 0.5, Y: 0.5}}
+	p := w.extraPost(a, pic, w.picture(1080, 1080))
+	c := w.p.CheckPost(context.Background(), a, p, w.user.ID)
+	if !c.OK || len(c.Steps) != 2 || !strings.Contains(c.Steps[1].Said, "2 pictures, 1 person tagged, the caption, the location, 1 collaborator and the AI label") {
+		t.Fatalf("check: %+v", c)
+	}
+	if w.ig.PublishedCount() != 0 || len(w.ig.Containers) != 3 {
+		t.Fatalf("published %d, containers %d", w.ig.PublishedCount(), len(w.ig.Containers))
+	}
+	if got := w.post(p.ID); got.ContainerID != "" || got.Status != store.StatusQueued {
+		t.Fatalf("a check changed the post: %+v", got)
+	}
+
+	p.Location = "Lisbon"
+	if c := w.p.CheckPost(context.Background(), a, p, w.user.ID); c.OK || len(c.Steps) != 1 || !strings.Contains(c.Steps[0].Said, "Facebook Page") {
+		t.Fatalf("a location that is no id: %+v", c)
+	}
+	p.Location = "1"
+	w.ig.Fail("media", 100)
+	if c := w.p.CheckPost(context.Background(), a, p, w.user.ID); c.OK || len(c.Steps) != 2 || c.Steps[1].OK {
+		t.Fatalf("Instagram refusing: %+v", c)
+	}
+}

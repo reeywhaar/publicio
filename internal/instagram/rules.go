@@ -2,6 +2,7 @@ package instagram
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,10 @@ const (
 	AltTextMax  = 1000
 	// ItemsMax is the most pictures a carousel holds; one picture is a post of its own.
 	ItemsMax = 20
+	// UserTagsMax is the most people tagged on one picture; CollaboratorsMax the most accounts
+	// invited to share a post.
+	UserTagsMax      = 20
+	CollaboratorsMax = 3
 	// RatioMin and RatioMax are width over height: 4:5 upright to 1.91:1 across.
 	RatioMin = 0.8
 	RatioMax = 1.91
@@ -85,28 +90,78 @@ type Limits struct {
 	MediaMax int     `json:"mediaMax"`
 	RatioMin float64 `json:"ratioMin"`
 	RatioMax float64 `json:"ratioMax"`
+	// UserTags is the most people tagged on a picture, Collaborators the most on a post.
+	UserTags      int `json:"userTags"`
+	Collaborators int `json:"collaborators"`
 }
 
 var PostLimits = Limits{
 	Caption: CaptionMax, Hashtags: HashtagsMax, Mentions: MentionsMax, AltText: AltTextMax,
 	MediaMin: 1, MediaMax: ItemsMax, RatioMin: RatioMin, RatioMax: RatioMax,
+	UserTags: UserTagsMax, Collaborators: CollaboratorsMax,
 }
 
 var (
 	hashtag = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_&])#[\p{L}\p{N}_]+`)
 	mention = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_.])@[\p{L}\p{N}_.]+`)
+	// username is an Instagram username, in the lowercase it is kept in.
+	username = regexp.MustCompile(`^[a-z0-9._]{1,30}$`)
+	digits   = regexp.MustCompile(`^[0-9]+$`)
+	// pageSuffix is a Facebook Page's id at the end of the name in an address of the old kind:
+	// facebook.com/Some-Place-123456789.
+	pageSuffix = regexp.MustCompile(`-([0-9]{6,})$`)
 )
 
-// Picture is what Check needs of a picture: its size.
+// Picture is what Check needs of a picture: its size, its description, and the usernames of the
+// people tagged on it.
 type Picture struct {
 	Width   int
 	Height  int
 	AltText string
+	People  []string
+}
+
+// LocationID is a place as Instagram takes it, a Facebook Page's id, from what somebody pasted:
+// the id itself, or the address of the Page with its id in it. Anything else comes back as it
+// was, for Check to say what it is not.
+func LocationID(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || digits.MatchString(s) {
+		return s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return s
+	}
+	if id := u.Query().Get("id"); digits.MatchString(id) {
+		return id
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if digits.MatchString(parts[i]) {
+			return parts[i]
+		}
+		if m := pageSuffix.FindStringSubmatch(parts[i]); m != nil {
+			return m[1]
+		}
+	}
+	return s
+}
+
+// TagAt is where a point of a width by height picture, from 0 to 1 across and down, lands in the
+// picture cut to a shape about its middle, as it is published: the point Instagram is told. One in
+// what is cut away is moved to the nearest edge of what is left.
+func TagAt(x, y float64, width, height int, shape float64) (float64, float64) {
+	cw, ch := CropTo(width, height, shape)
+	left, top := float64(width-cw)/2, float64(height-ch)/2
+	at := func(v float64) float64 { return min(max(v, 0), 1) }
+	return at((x*float64(width) - left) / float64(cw)), at((y*float64(height) - top) / float64(ch))
 }
 
 // Check says everything that keeps a post from being published on Instagram, in sentences, or
 // nothing when it can be.
-func Check(kind, caption string, pictures []Picture) []string {
+func Check(kind string, pictures []Picture, post Extras) []string {
+	caption := post.Caption
 	var problems []string
 	say := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	switch k, ok := kindOf(kind); {
@@ -134,6 +189,25 @@ func Check(kind, caption string, pictures []Picture) []string {
 		if n := utf8.RuneCountInString(p.AltText); n > AltTextMax {
 			say("Picture %d's description is %d characters, and Instagram takes %d.", i+1, n, AltTextMax)
 		}
+		if n := len(p.People); n > UserTagsMax {
+			say("Picture %d has %d people tagged on it, and Instagram takes %d.", i+1, n, UserTagsMax)
+		}
+		for _, name := range p.People {
+			if !username.MatchString(name) {
+				say("@%s, tagged on picture %d, is not an Instagram username: letters, digits, periods and underscores, up to 30.", name, i+1)
+			}
+		}
+	}
+	if n := len(post.Collaborators); n > CollaboratorsMax {
+		say("The post has %d collaborators, and Instagram takes %d.", n, CollaboratorsMax)
+	}
+	for _, name := range post.Collaborators {
+		if !username.MatchString(name) {
+			say("@%s, a collaborator, is not an Instagram username: letters, digits, periods and underscores, up to 30.", name)
+		}
+	}
+	if post.Location != "" && !digits.MatchString(post.Location) {
+		say("The location is a Facebook Page's id, a number, or its address with the id in it; %q is neither.", post.Location)
 	}
 	return problems
 }

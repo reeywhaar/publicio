@@ -682,6 +682,76 @@
           }
         }
       }
+    },
+    "/api/v1/posts/{id}/check": {
+      "post": {
+        "operationId": "checkPost",
+        "summary": "Have Instagram make the post as it is kept, and leave it unpublished",
+        "description": "Everything publishing takes but publishing: the post is held to what Instagram is known to refuse, and then Instagram makes it, pictures, people, location, collaborators and all, and is left with it unpublished, to forget in a day. meta.ok is whether it took the post, and meta.steps how each step went, up to the first that failed. Up to a minute.",
+        "tags": [
+          "posts"
+        ],
+        "x-publicio-scope": "write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PostId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the check went",
+            "content": {
+              "application/vnd.api+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonapi": {
+                      "$ref": "#/components/schemas/JsonApi"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean"
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "ok": {
+                                "type": "boolean"
+                              },
+                              "said": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1166,6 +1236,13 @@
                     },
                     "height": {
                       "type": "integer"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/UserTag"
+                      },
+                      "description": "The people tagged on the picture; Instagram takes 20 on a picture"
                     }
                   }
                 }
@@ -1176,6 +1253,21 @@
                   "type": "string"
                 },
                 "description": "Ties the post to others, in the order written: the same tag on a post and its twin on another platform. Lowercase"
+              },
+              "collaborators": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Usernames invited to share the post on their own profiles; Instagram takes 3"
+              },
+              "location": {
+                "type": "string",
+                "description": "The place the post is from: a Facebook Page's id. A Page's address with its id in it is taken, and kept as the id"
+              },
+              "aiGenerated": {
+                "type": "boolean",
+                "description": "Whether Instagram labels the post as made with AI"
               },
               "problems": {
                 "type": "array",
@@ -1251,6 +1343,13 @@
                     "alt": {
                       "type": "string",
                       "description": "Its description, read out to people who cannot see it; up to 1,000 characters"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/UserTag"
+                      },
+                      "description": "The people tagged on the picture; Instagram takes 20 on a picture"
                     }
                   }
                 },
@@ -1264,6 +1363,21 @@
                 },
                 "maxItems": 20,
                 "description": "Ties the post to others: the same tag on a post and its twin on another platform. Kept lowercase, once each, its spaces tidied; a tag has no comma"
+              },
+              "collaborators": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Usernames invited to share the post on their own profiles; Instagram takes 3"
+              },
+              "location": {
+                "type": "string",
+                "description": "The place the post is from: a Facebook Page's id. A Page's address with its id in it is taken, and kept as the id"
+              },
+              "aiGenerated": {
+                "type": "boolean",
+                "description": "Whether Instagram labels the post as made with AI"
               }
             },
             "additionalProperties": false
@@ -1339,6 +1453,13 @@
                     "alt": {
                       "type": "string",
                       "description": "Its description, read out to people who cannot see it; up to 1,000 characters"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/UserTag"
+                      },
+                      "description": "The people tagged on the picture; Instagram takes 20 on a picture"
                     }
                   }
                 },
@@ -1352,6 +1473,21 @@
                 },
                 "maxItems": 20,
                 "description": "Ties the post to others: the same tag on a post and its twin on another platform. Kept lowercase, once each, its spaces tidied; a tag has no comma"
+              },
+              "collaborators": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Usernames invited to share the post on their own profiles; Instagram takes 3"
+              },
+              "location": {
+                "type": "string",
+                "description": "The place the post is from: a Facebook Page's id. A Page's address with its id in it is taken, and kept as the id"
+              },
+              "aiGenerated": {
+                "type": "boolean",
+                "description": "Whether Instagram labels the post as made with AI"
               }
             },
             "additionalProperties": false
@@ -1371,6 +1507,32 @@
                 }
               }
             }
+          }
+        }
+      },
+      "UserTag": {
+        "type": "object",
+        "required": [
+          "username",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "An Instagram username, kept without its @ and in lowercase"
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "From the picture's left edge, as it was uploaded: publicio moves it into the crop it publishes"
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "From the picture's top edge, as it was uploaded"
           }
         }
       }

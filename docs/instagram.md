@@ -110,6 +110,36 @@ A post with one picture is a single-image post; with two or more, a carousel, ca
 whole, each picture with its own description. The first is the cover, and the order is changed in
 the editor by dragging a picture by its handle.
 
+## People, collaborators, a location and the AI label
+
+What Instagram's own app adds to a post beside its pictures and caption, publicio sends with it:
+
+- **People tagged** on a picture, each at a point of it. The point is kept in the picture as it
+  was uploaded and moved into the crop when it is published, so reordering the pictures, which
+  changes the crop, leaves everybody where they were; one in what the crop cuts away goes to its
+  edge. Instagram takes 20 on a picture, and only public accounts.
+- **Collaborators**, up to three usernames, each invited to share the post on their own profile.
+- **A location**, which Instagram takes as a Facebook Page's id: the Page of the place. Searching
+  for places is a Meta feature that takes App Review, so the field takes the id, from the Page's
+  About under Page transparency, or the Page's address when it has the id in it.
+- **Made with AI**, which Instagram shows as "AI info".
+
+On a carousel, the people are each item's, and the rest the carousel's: Instagram takes them
+nowhere else. Product tags are not sent: they take an Instagram Shop and two more permissions.
+Paid partnership labels and polls are Facebook Login's only, and Unified Login does not have them.
+
+Nothing about these can be read back from Instagram once published, so what publicio shows is
+what it sent.
+
+## Check: a post made and not published
+
+**Check**, in the editor, has Instagram make the post as the editor has it, saved or not:
+every picture cut to shape, with its description and the people on it, and the post with its
+caption, location, collaborators and label. It waits for Instagram to say it took them, up to a
+minute, and leaves them unpublished, to be forgotten in a day. A location id that is no place's,
+or a username that is no account's, is refused there rather than when the post is due. Each check
+counts towards the 400 containers an account may make a day.
+
 ## A picture of any shape is cropped about its middle, not refused
 
 Instagram takes pictures from 4:5 upright to 1.91:1 across, and crops a carousel to its cover's

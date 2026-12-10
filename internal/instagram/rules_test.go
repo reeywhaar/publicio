@@ -1,19 +1,20 @@
 package instagram
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
 
 func TestAPostInstagramTakesHasNoProblems(t *testing.T) {
-	if got := Check(KindPost, "A morning #coffee with @friend", []Picture{{Width: 1080, Height: 1350}, {Width: 1080, Height: 1080}}); len(got) != 0 {
+	if got := Check(KindPost, []Picture{{Width: 1080, Height: 1350}, {Width: 1080, Height: 1080}}, Extras{Caption: "A morning #coffee with @friend"}); len(got) != 0 {
 		t.Fatalf("problems: %v", got)
 	}
 }
 
 func TestEverythingInstagramWouldRefuseIsSaid(t *testing.T) {
 	caption := strings.Repeat("#tag ", 31) + strings.Repeat("x", CaptionMax)
-	got := Check(KindPost, caption, []Picture{{Width: 1000, Height: 2000}})
+	got := Check(KindPost, []Picture{{Width: 1000, Height: 2000}}, Extras{Caption: caption})
 	want := []string{"characters", "hashtags"}
 	if len(got) != len(want) {
 		t.Fatalf("problems: %v", got)
@@ -26,7 +27,7 @@ func TestEverythingInstagramWouldRefuseIsSaid(t *testing.T) {
 }
 
 func TestAStoryIsNamedButNotPublishedYet(t *testing.T) {
-	got := Check(KindStory, "", []Picture{{Width: 1080, Height: 1080}})
+	got := Check(KindStory, []Picture{{Width: 1080, Height: 1080}}, Extras{})
 	if len(got) != 1 || !strings.Contains(got[0], "not done yet") {
 		t.Fatalf("problems: %v", got)
 	}
@@ -34,7 +35,7 @@ func TestAStoryIsNamedButNotPublishedYet(t *testing.T) {
 
 func TestAnEmailAddressIsNotAMention(t *testing.T) {
 	caption := strings.Repeat("write to me@example.com ", 25)
-	if got := Check(KindPost, caption, []Picture{{Width: 1080, Height: 1080}}); len(got) != 0 {
+	if got := Check(KindPost, []Picture{{Width: 1080, Height: 1080}}, Extras{Caption: caption}); len(got) != 0 {
 		t.Fatalf("problems: %v", got)
 	}
 }
@@ -70,5 +71,50 @@ func TestAPictureIsCutAboutItsMiddleOnlyWhenItIsNotInShape(t *testing.T) {
 		if w != c.wantW || h != c.wantH {
 			t.Errorf("%d by %d in %v is cut to %d by %d, want %d by %d", c.w, c.h, c.shape, w, h, c.wantW, c.wantH)
 		}
+	}
+}
+
+func TestPeopleCollaboratorsAndALocationAreHeldToWhatInstagramTakes(t *testing.T) {
+	many := make([]string, UserTagsMax+1)
+	for i := range many {
+		many[i] = "friend" + strings.Repeat("x", i%3)
+	}
+	fine := Extras{Collaborators: []string{"a.studio", "b_studio"}, Location: "123456789"}
+	if got := Check(KindPost, []Picture{{Width: 1080, Height: 1080, People: []string{"friend", "other.one"}}}, fine); len(got) != 0 {
+		t.Fatalf("a post Instagram takes: %v", got)
+	}
+	got := Check(KindPost, []Picture{{Width: 1080, Height: 1080, People: append(many, "not a name")}},
+		Extras{Collaborators: []string{"a", "b", "c", "d"}, Location: "Lisbon"})
+	if len(got) != 4 {
+		t.Fatalf("problems: %q", got)
+	}
+}
+
+func TestALocationIsReadFromAPagesAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"108012345678901": "108012345678901",
+		" https://www.facebook.com/profile.php?id=61550000000001 ": "61550000000001",
+		"https://www.facebook.com/pages/Lisbon-Cafe/123456789012":  "123456789012",
+		"https://www.facebook.com/Lisbon-Cafe-123456789012/":       "123456789012",
+		"https://www.facebook.com/lisboncafe":                      "https://www.facebook.com/lisboncafe",
+		"Lisbon":                                                   "Lisbon",
+	} {
+		if got := LocationID(in); got != want {
+			t.Fatalf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestATagIsWhereItWasInWhatIsLeftOfThePicture(t *testing.T) {
+	// A tall picture cut to 4:5 keeps its middle 1440 by 1800 of 2793: a point at its middle stays
+	// there, one at the cut top edge goes to 0, and one cut away goes to the nearest edge.
+	for _, c := range []struct{ y, want float64 }{{0.5, 0.5}, {496.5 / 2793, 0}, {0.01, 0}, {0.99, 1}} {
+		x, y := TagAt(0.25, c.y, 1440, 2793, 0.8)
+		if x != 0.25 || math.Abs(y-c.want) > 0.001 {
+			t.Fatalf("y %v landed at %v, %v; want %v", c.y, x, y, c.want)
+		}
+	}
+	if x, y := TagAt(0.3, 0.7, 1080, 1080, 1); x != 0.3 || y != 0.7 {
+		t.Fatalf("a picture in shape moved its tag: %v, %v", x, y)
 	}
 }

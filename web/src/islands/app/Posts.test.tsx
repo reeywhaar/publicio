@@ -66,6 +66,9 @@ describe("posts", () => {
       error: "",
       media: [],
       tags: ["spring sale", "launch"],
+      collaborators: [],
+      location: "",
+      aiGenerated: false,
       problems: [],
     };
     getPosts.mockResolvedValue({ posts: [post], total: 1, totals });

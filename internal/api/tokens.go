@@ -260,10 +260,16 @@ func accessBrief(base, text string, tok store.Token, linkEnds time.Time) string 
 			"{\"data\": {\"type\": \"accounts\", \"id\": \"1\"}}}}}`. That is a draft, kept and nothing " +
 			"more. `\"status\": \"queued\"` with `\"publishAt\"` publishes it then, and with no " +
 			"`publishAt` at once. A queued post that Instagram would refuse is `422`, with an error for each " +
-			"reason.\n")
+			"reason. A picture's `people` tags accounts on it, `[{\"username\": \"…\", \"x\": 0.5, \"y\": 0.5}]`, " +
+			"x and y from 0 to 1 across and down the picture as uploaded; a post's `collaborators` are up to three " +
+			"usernames invited to share it, its `location` a Facebook Page's id, and `aiGenerated` labels it as " +
+			"made with AI.\n")
 		p("3. `PATCH /api/v1/posts/{id}` with the attributes to change, and only those, changes a draft, a " +
 			"queued post or a failed one; queuing a failed one tries it again. `tags` alone changes any post, " +
 			"published or not: `\"tags\": [\"…\"]` is the whole set, lowercase, none with a comma.\n")
+		p("4. `POST /api/v1/posts/{id}/check` has Instagram make the post as it is kept, and leaves it " +
+			"unpublished: `meta.ok` says whether Instagram took it, and `meta.steps` why not. Check a post " +
+			"before queuing it when anything about it is new.\n")
 		p("\nA queued post is published to a real account, in public, at its time. Queue one when you are " +
 			"asked to, and save a draft when you are not sure: somebody can look at it in the interface " +
 			"before it goes.\n")

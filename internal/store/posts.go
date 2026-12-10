@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -44,6 +45,16 @@ const (
 	tagMax  = 50
 )
 
+// Whatever a platform takes, a picture has at most peopleMax people tagged on it, a post at most
+// collaboratorsMax collaborators, a platform's username is at most handleMax characters, and a
+// location at most locationMax.
+const (
+	peopleMax        = 50
+	collaboratorsMax = 10
+	handleMax        = 100
+	locationMax      = 200
+)
+
 // Media is a picture uploaded for a post.
 type Media struct {
 	ID        string
@@ -54,10 +65,20 @@ type Media struct {
 	CreatedAt time.Time
 }
 
-// PostMedia is a picture as a post has it: in its place, with its description.
+// PostMedia is a picture as a post has it: in its place, with its description and the people
+// tagged on it.
 type PostMedia struct {
 	Media
 	AltText string
+	People  []UserTag
+}
+
+// UserTag is somebody tagged on a picture: their username, at a point from 0 to 1 across and down
+// the picture as it was uploaded. A platform that crops it is told the point in what is left.
+type UserTag struct {
+	Username string  `json:"username"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
 }
 
 // Post is one post, with its pictures in order.
@@ -86,12 +107,19 @@ type Post struct {
 	Media []PostMedia
 	// Tags tie a post to others, in the order written: the same tag on a post and its twin.
 	Tags []string
+	// Collaborators are the usernames invited to share the post on their own profiles.
+	Collaborators []string
+	// Location is the platform's id for the place the post is from, "" for none.
+	Location string
+	// AIGenerated is whether the post says it was made with AI.
+	AIGenerated bool
 }
 
 // MediaRef is a picture as a post is written with it.
 type MediaRef struct {
 	ID      string
 	AltText string
+	People  []UserTag
 }
 
 // PostInput is a post as it is written: everything that is not the outcome of publishing it.
@@ -102,9 +130,12 @@ type PostInput struct {
 	// Status is draft or queued.
 	Status string
 	// PublishAt is when a queued post goes out; zero is now.
-	PublishAt time.Time
-	Media     []MediaRef
-	Tags      []string
+	PublishAt     time.Time
+	Media         []MediaRef
+	Tags          []string
+	Collaborators []string
+	Location      string
+	AIGenerated   bool
 }
 
 // AddMedia keeps a picture whose file is written already.
@@ -169,18 +200,31 @@ func (s *Store) DeleteMedia(ctx context.Context, id string) error {
 }
 
 const postColumns = `id, account_id, kind, caption, status, publish_at, retry_at, attempts,
-	coalesce(author_id, 0), created_at, updated_at, published_at, container_id, external_id, permalink, error`
+	coalesce(author_id, 0), created_at, updated_at, published_at, container_id, external_id, permalink, error,
+	collaborators, location, ai_generated`
 
 func scanPost(row interface{ Scan(...any) error }) (Post, error) {
 	var (
 		p                                           Post
 		publish, retry, created, updated, published int64
+		collaborators                               string
 	)
 	err := row.Scan(&p.ID, &p.AccountID, &p.Kind, &p.Caption, &p.Status, &publish, &retry, &p.Attempts,
-		&p.AuthorID, &created, &updated, &published, &p.ContainerID, &p.ExternalID, &p.Permalink, &p.Error)
+		&p.AuthorID, &created, &updated, &published, &p.ContainerID, &p.ExternalID, &p.Permalink, &p.Error,
+		&collaborators, &p.Location, &p.AIGenerated)
 	p.PublishAt, p.RetryAt = fromUnix(publish), fromUnix(retry)
 	p.CreatedAt, p.UpdatedAt, p.PublishedAt = fromUnix(created), fromUnix(updated), fromUnix(published)
+	p.Collaborators = []string{}
+	if err == nil {
+		err = json.Unmarshal([]byte(collaborators), &p.Collaborators)
+	}
 	return p, err
+}
+
+// jsonOf is a list as a column keeps it.
+func jsonOf(v any) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
 }
 
 // Post is one post with its pictures, or ErrNotFound.
@@ -393,7 +437,7 @@ func (s *Store) withMedia(ctx context.Context, posts []Post) error {
 	}
 	marks := strings.Repeat("?, ", len(ids))
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT pm.post_id, pm.alt_text, m.id, coalesce(m.user_id, 0), m.width, m.height, m.bytes, m.created_at
+		`SELECT pm.post_id, pm.alt_text, pm.people, m.id, coalesce(m.user_id, 0), m.width, m.height, m.bytes, m.created_at
 		   FROM post_media pm JOIN media m ON m.id = pm.media_id
 		  WHERE pm.post_id IN (`+marks[:len(marks)-2]+`) ORDER BY pm.post_id, pm.position`, ids...)
 	if err != nil {
@@ -404,10 +448,15 @@ func (s *Store) withMedia(ctx context.Context, posts []Post) error {
 		var (
 			postID  string
 			pm      PostMedia
+			people  string
 			created int64
 		)
-		if err := rows.Scan(&postID, &pm.AltText, &pm.ID, &pm.UserID, &pm.Width, &pm.Height, &pm.Bytes, &created); err != nil {
+		if err := rows.Scan(&postID, &pm.AltText, &people, &pm.ID, &pm.UserID, &pm.Width, &pm.Height, &pm.Bytes, &created); err != nil {
 			return fmt.Errorf("a post's pictures: %w", err)
+		}
+		pm.People = []UserTag{}
+		if err := json.Unmarshal([]byte(people), &pm.People); err != nil {
+			return fmt.Errorf("a picture's people: %w", err)
 		}
 		pm.CreatedAt = fromUnix(created)
 		i := at[postID]
@@ -416,23 +465,80 @@ func (s *Store) withMedia(ctx context.Context, posts []Post) error {
 	return rows.Err()
 }
 
-// checkInput is what every post must be, whatever its platform: a known account, a draft or a
-// post queued, and pictures that were uploaded.
-func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error {
+// Username is a username as it is kept: without the @ it may be typed with, and in lowercase,
+// which is how a platform tells one account from another.
+func Username(name string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(name), "@"))
+}
+
+// Tidy is what a post must be, whatever its platform, that needs nothing looked up to say: it
+// comes back as it is kept, or with why it cannot be.
+func Tidy(in PostInput) (PostInput, error) {
 	in.Caption = strings.ReplaceAll(in.Caption, "\r\n", "\n")
 	switch {
-	case in.Status != StatusDraft && in.Status != StatusQueued:
-		return Invalid("A post is written as a draft or queued: status is %q or %q.", StatusDraft, StatusQueued)
 	case len([]rune(in.Caption)) > captionMax:
-		return Invalid("A caption is at most %d characters.", captionMax)
+		return in, Invalid("A caption is at most %d characters.", captionMax)
 	case len(in.Media) > mediaMax:
-		return Invalid("A post has at most %d pictures.", mediaMax)
+		return in, Invalid("A post has at most %d pictures.", mediaMax)
 	}
 	tags, err := Tags(in.Tags)
 	if err != nil {
-		return err
+		return in, err
 	}
 	in.Tags = tags
+	collaborators := []string{}
+	for _, c := range in.Collaborators {
+		if c = Username(c); c != "" && !slices.Contains(collaborators, c) {
+			collaborators = append(collaborators, c)
+		}
+	}
+	if len(collaborators) > collaboratorsMax {
+		return in, Invalid("A post has at most %d collaborators.", collaboratorsMax)
+	}
+	in.Collaborators = collaborators
+	if in.Location = strings.TrimSpace(in.Location); len(in.Location) > locationMax {
+		return in, Invalid("A location is at most %d characters.", locationMax)
+	}
+	media := make([]MediaRef, len(in.Media))
+	for i, m := range in.Media {
+		m.AltText = strings.TrimSpace(m.AltText)
+		if len([]rune(m.AltText)) > altMax {
+			return in, Invalid("A picture's description is at most %d characters.", altMax)
+		}
+		people := []UserTag{}
+		for _, t := range m.People {
+			t.Username = Username(t.Username)
+			switch {
+			case t.Username == "":
+				return in, Invalid("Somebody tagged on picture %d has no username.", i+1)
+			case len(t.Username) > handleMax:
+				return in, Invalid("A username is at most %d characters.", handleMax)
+			case t.X < 0 || t.X > 1 || t.Y < 0 || t.Y > 1:
+				return in, Invalid("Somebody tagged on picture %d is off it: x and y are from 0 to 1.", i+1)
+			}
+			people = append(people, t)
+		}
+		if len(people) > peopleMax {
+			return in, Invalid("A picture has at most %d people tagged on it.", peopleMax)
+		}
+		m.People = people
+		media[i] = m
+	}
+	in.Media = media
+	return in, nil
+}
+
+// checkInput is what every post must be, whatever its platform: a known account, a draft or a
+// post queued, and pictures that were uploaded.
+func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error {
+	if in.Status != StatusDraft && in.Status != StatusQueued {
+		return Invalid("A post is written as a draft or queued: status is %q or %q.", StatusDraft, StatusQueued)
+	}
+	tidy, err := Tidy(*in)
+	if err != nil {
+		return err
+	}
+	*in = tidy
 	var exists int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE id = ?`, in.AccountID).Scan(&exists); err != nil {
 		return err
@@ -441,15 +547,11 @@ func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error
 		return Invalid("There is no account %d.", in.AccountID)
 	}
 	seen := map[string]bool{}
-	for i, m := range in.Media {
+	for _, m := range in.Media {
 		if seen[m.ID] {
 			return Invalid("Picture %s is in the post twice.", m.ID)
 		}
 		seen[m.ID] = true
-		in.Media[i].AltText = strings.TrimSpace(m.AltText)
-		if len([]rune(in.Media[i].AltText)) > altMax {
-			return Invalid("A picture's description is at most %d characters.", altMax)
-		}
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE id = ?`, m.ID).Scan(&exists); err != nil {
 			return err
 		}
@@ -469,8 +571,8 @@ func writeMedia(ctx context.Context, tx *sql.Tx, postID string, media []MediaRef
 	}
 	for i, m := range media {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO post_media (post_id, position, media_id, alt_text) VALUES (?, ?, ?, ?)`,
-			postID, i, m.ID, m.AltText); err != nil {
+			`INSERT INTO post_media (post_id, position, media_id, alt_text, people) VALUES (?, ?, ?, ?, ?)`,
+			postID, i, m.ID, m.AltText, jsonOf(m.People)); err != nil {
 			return err
 		}
 	}
@@ -488,9 +590,11 @@ func (s *Store) CreatePost(ctx context.Context, authorID int64, in PostInput) (P
 		for range 5 {
 			id = ids.New()
 			_, err := tx.ExecContext(ctx,
-				`INSERT INTO posts (id, account_id, kind, caption, status, publish_at, author_id, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				id, in.AccountID, in.Kind, in.Caption, in.Status, unix(in.PublishAt), nullID(authorID), unix(now), unix(now))
+				`INSERT INTO posts (id, account_id, kind, caption, status, publish_at, author_id, created_at, updated_at,
+				   collaborators, location, ai_generated)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				id, in.AccountID, in.Kind, in.Caption, in.Status, unix(in.PublishAt), nullID(authorID), unix(now), unix(now),
+				jsonOf(in.Collaborators), in.Location, in.AIGenerated)
 			if isUnique(err) {
 				continue
 			}
@@ -522,9 +626,11 @@ func (s *Store) UpdatePost(ctx context.Context, id string, in PostInput) (Post, 
 		}
 		_, err := tx.ExecContext(ctx,
 			`UPDATE posts SET account_id = ?, kind = ?, caption = ?, status = ?, publish_at = ?,
+			   collaborators = ?, location = ?, ai_generated = ?,
 			   retry_at = 0, attempts = 0, container_id = '', error = '', updated_at = ?
 			 WHERE id = ?`,
-			in.AccountID, in.Kind, in.Caption, in.Status, unix(in.PublishAt), unix(s.Now()), id)
+			in.AccountID, in.Kind, in.Caption, in.Status, unix(in.PublishAt),
+			jsonOf(in.Collaborators), in.Location, in.AIGenerated, unix(s.Now()), id)
 		if err != nil {
 			return err
 		}

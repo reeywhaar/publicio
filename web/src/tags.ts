@@ -13,3 +13,16 @@ export function tagsOf(text: string): string[] {
 
 /** Tags written back into the field, as they would be typed. */
 export const tagsText = (tags: string[]) => tags.join(", ");
+
+/**
+ * Usernames as they are typed into one field: separated by commas or spaces, with an @ or
+ * without, and kept as the server keeps them, in lowercase and once each.
+ */
+export function usernamesOf(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.split(/[\s,]+/)) {
+    const name = part.replace(/^@/, "").toLowerCase();
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}

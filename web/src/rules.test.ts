@@ -1,4 +1,4 @@
-import { counts, cropTo, ratio, shape } from "@app/rules";
+import { counts, cropTo, fromCut, ratio, shape, toCut } from "@app/rules";
 import type { Limits } from "@app/api/types";
 
 const limits: Limits = {
@@ -10,6 +10,8 @@ const limits: Limits = {
   mediaMax: 20,
   ratioMin: 0.8,
   ratioMax: 1.91,
+  userTags: 20,
+  collaborators: 3,
 };
 
 describe("counts", () => {
@@ -40,5 +42,22 @@ describe("shape", () => {
     expect(ratio(1080, 1350)).toBe("4:5");
     expect(ratio(1080, 1080)).toBe("1:1");
     expect(ratio(1080, 1920)).toBe("1:1.78");
+  });
+});
+
+describe("a point in a cut", () => {
+  it("is kept in the picture as uploaded, and found again in the cut", () => {
+    // A tall picture cut to 4:5 keeps its middle 1440 by 1800 of 2793.
+    const [x, y] = fromCut(0.25, 0, 1440, 2793, 0.8);
+    expect(x).toBe(0.25);
+    expect(y).toBeCloseTo(496.5 / 2793);
+    const [u, v] = toCut(x, y, 1440, 2793, 0.8);
+    expect(u).toBe(0.25);
+    expect(v).toBeCloseTo(0);
+  });
+
+  it("sits at the cut's edge when it is in what is cut away", () => {
+    expect(toCut(0.5, 0.01, 1440, 2793, 0.8)[1]).toBe(0);
+    expect(toCut(0.5, 0.99, 1440, 2793, 0.8)[1]).toBe(1);
   });
 });

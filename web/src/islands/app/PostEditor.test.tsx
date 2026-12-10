@@ -37,6 +37,8 @@ const instagram: Platform = {
       mediaMax: 20,
       ratioMin: 0.8,
       ratioMax: 1.91,
+      userTags: 20,
+      collaborators: 3,
     },
   },
 };
@@ -51,6 +53,7 @@ const picture = {
 };
 
 const postPosts = vi.fn();
+const postPostsCheck = vi.fn();
 const putPostsById = vi.fn();
 const putPostsByIdTags = vi.fn();
 const getPostsById = vi.fn();
@@ -61,6 +64,7 @@ vi.mock("@app/api/actions", () => ({
   getPlatforms: () => Promise.resolve({ platforms: [instagram] }),
   getPostsById: (id: number) => getPostsById(id),
   postPosts: (b: unknown) => postPosts(b),
+  postPostsCheck: (b: unknown) => postPostsCheck(b),
   putPostsById: (id: number, b: unknown) => putPostsById(id, b),
   putPostsByIdTags: (id: string, t: string[]) => putPostsByIdTags(id, t),
   deletePostsById: () => Promise.resolve(),
@@ -96,8 +100,11 @@ const saved = (status: Post["status"]): Post => ({
   published: 0,
   permalink: "",
   error: "",
-  media: [{ ...picture, alt: "" }],
+  media: [{ ...picture, alt: "", people: [] }],
   tags: [],
+  collaborators: [],
+  location: "",
+  aiGenerated: false,
   problems: [],
 });
 
@@ -175,9 +182,99 @@ describe("the post editor", () => {
       caption: "Hello #coffee",
       status: "draft",
       publishAt: 0,
-      media: [{ id: "pic", alt: "A cup" }],
+      media: [{ id: "pic", alt: "A cup", people: [] }],
       tags: ["spring sale", "launch"],
+      collaborators: [],
+      location: "",
+      aiGenerated: false,
     });
+  });
+
+  it("tags somebody where the picture is pressed, and saves who with the rest", async () => {
+    postPosts.mockResolvedValue({ post: saved("draft") });
+    mount(
+      <PostEditor
+        tab="queue"
+        tag={null}
+        open="new"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    await screen.findByText("@studio");
+    await addPicture();
+    fireEvent.click(screen.getByRole("button", { name: "Tag people" }));
+    const at = await screen.findByRole("button", { name: "Tag somebody here" });
+    at.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 200, height: 200 }) as DOMRect;
+    fireEvent.click(at, { clientX: 50, clientY: 150 });
+    fireEvent.change(screen.getByLabelText("Username of person 1"), {
+      target: { value: "@ada" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(
+      await screen.findByRole("button", { name: "1 tagged" }),
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Collaborators"), {
+      target: { value: "@Bob, carol" },
+    });
+    fireEvent.change(screen.getByLabelText("Location"), {
+      target: { value: "123456789" },
+    });
+    fireEvent.click(screen.getByLabelText(/Made with AI/));
+    fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(postPosts.mock.calls[0]![0]).toMatchObject({
+      media: [{ id: "pic", people: [{ username: "ada", x: 0.25, y: 0.75 }] }],
+      collaborators: ["bob", "carol"],
+      location: "123456789",
+      aiGenerated: true,
+    });
+  });
+
+  it("checks the post as it is here, unsaved, and says how it went", async () => {
+    postPostsCheck.mockResolvedValue({
+      ok: true,
+      steps: [
+        {
+          name: "Rules",
+          ok: true,
+          said: "Nothing Instagram is known to refuse.",
+        },
+        {
+          name: "Instagram",
+          ok: true,
+          said: "Instagram took the post as it is: 1 picture.",
+        },
+      ],
+    });
+    mount(
+      <PostEditor
+        tab="queue"
+        tag={null}
+        open="new"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    await screen.findByText("@studio");
+    await addPicture();
+    fireEvent.change(screen.getByLabelText("Caption"), {
+      target: { value: "Not saved yet" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    expect(
+      await screen.findByText("Instagram took the post as it is: 1 picture."),
+    ).toBeTruthy();
+    expect(postPostsCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caption: "Not saved yet",
+        media: [expect.objectContaining({ id: "pic" })],
+      }),
+    );
+    expect(postPosts).not.toHaveBeenCalled();
   });
 
   it("starts a post written from a tag's list with that tag", async () => {
