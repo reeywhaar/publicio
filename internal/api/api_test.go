@@ -896,3 +896,43 @@ func TestSavingOverAChangeMadeElsewhereIsRefusedAsChangedAndForcedWithoutAVersio
 		t.Fatalf("overwritten anyway: %d %s", res.status, res.body)
 	}
 }
+
+func TestEachUserSeesOnlyTheirOwnAccountsAndPosts(t *testing.T) {
+	s := newSite(t)
+	ada := s.signedIn()
+	ada.connect()
+	pic := ada.do("POST", "/api/media", picture(t, 1080, 1080)).json(t)["media"].(map[string]any)["id"].(string)
+	post := ada.do("POST", "/api/posts", map[string]any{"account": 1, "status": "draft", "media": []map[string]any{{"id": pic}}}).json(t)["post"].(map[string]any)
+	id := post["id"].(string)
+
+	if _, err := s.st.MakeUser(context.Background(), "bob", "bob's password"); err != nil {
+		t.Fatal(err)
+	}
+	bob := s.signedInAs("bob", "bob's password")
+	if list := bob.do("GET", "/api/accounts", nil).json(t)["accounts"].([]any); len(list) != 0 {
+		t.Fatalf("Bob sees accounts: %v", list)
+	}
+	if list := bob.do("GET", "/api/posts", nil).json(t); list["total"] != 0.0 {
+		t.Fatalf("Bob sees posts: %v", list)
+	}
+	for _, path := range []string{"/api/posts/" + id, "/api/accounts/1", "/api/media/" + pic} {
+		if res := bob.do("GET", path, nil); res.status != 404 {
+			t.Fatalf("Bob reading %s: %d %s", path, res.status, res.body)
+		}
+	}
+	if res := bob.do("POST", "/api/posts", map[string]any{"account": 1, "status": "draft", "media": []map[string]any{{"id": pic}}}); res.status != 400 {
+		t.Fatalf("Bob posting to Ada's account: %d %s", res.status, res.body)
+	}
+
+	// The same Instagram account, connected by Bob: his own, beside Ada's.
+	if to := bob.connect(); !strings.HasPrefix(to, "/accounts?connected=") {
+		t.Fatalf("Bob connecting: %s", to)
+	}
+	mine := bob.do("GET", "/api/accounts", nil).json(t)["accounts"].([]any)
+	if len(mine) != 1 || mine[0].(map[string]any)["id"] == 1.0 {
+		t.Fatalf("Bob's accounts: %v", mine)
+	}
+	if list := ada.do("GET", "/api/accounts", nil).json(t)["accounts"].([]any); len(list) != 1 {
+		t.Fatalf("Ada's accounts after Bob connected: %v", list)
+	}
+}

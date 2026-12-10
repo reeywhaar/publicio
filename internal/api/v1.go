@@ -174,19 +174,19 @@ func (s *Server) accountResource(a store.Account, person func(int64) map[string]
 			"problem":      a.Problem,
 			"tokenExpires": unixOr0(a.TokenExpiresAt),
 			"connected":    unixOr0(a.ConnectedAt),
-			"connectedBy":  person(a.ConnectedBy),
+			"connectedBy":  person(a.UserID),
 		},
 		Links: self("accounts", strconv.FormatInt(a.ID, 10)),
 	}
 }
 
 func (s *Server) v1Accounts(w http.ResponseWriter, r *http.Request) {
-	l, err := s.lookups(r.Context())
+	l, err := s.lookups(r.Context(), me(r))
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
 	}
-	list, err := s.store.Accounts(r.Context())
+	list, err := s.store.AccountsOf(r.Context(), me(r))
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -203,7 +203,7 @@ func (s *Server) v1Account(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, err := s.store.Account(r.Context(), id)
+	a, err := s.store.AccountOf(r.Context(), me(r), id)
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -247,7 +247,7 @@ func (s *Server) v1Upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) v1Media(w http.ResponseWriter, r *http.Request) {
-	m, err := s.store.GetMedia(r.Context(), r.PathValue("id"))
+	m, err := s.mediaOf(r, r.PathValue("id"))
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -313,6 +313,7 @@ func (s *Server) v1Posts(w http.ResponseWriter, r *http.Request) {
 		s.failDoc(w, r, err)
 		return
 	}
+	q.UserID = me(r)
 	posts, total, err := s.store.Posts(r.Context(), q)
 	if err != nil {
 		s.failDoc(w, r, err)
@@ -323,7 +324,7 @@ func (s *Server) v1Posts(w http.ResponseWriter, r *http.Request) {
 		s.failDoc(w, r, err)
 		return
 	}
-	l, err := s.lookups(r.Context())
+	l, err := s.lookups(r.Context(), me(r))
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -351,12 +352,12 @@ func (s *Server) v1Post(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) v1Answer(w http.ResponseWriter, r *http.Request, id string, status int) {
-	p, err := s.store.Post(r.Context(), id)
+	p, err := s.store.PostOf(r.Context(), me(r), id)
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
 	}
-	l, err := s.lookups(r.Context())
+	l, err := s.lookups(r.Context(), me(r))
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -479,7 +480,7 @@ func (s *Server) v1UpdatePost(w http.ResponseWriter, r *http.Request) {
 		s.v1Answer(w, r, id, http.StatusOK)
 		return
 	}
-	p, err := s.store.Post(r.Context(), id)
+	p, err := s.store.PostOf(r.Context(), me(r), id)
 	if err != nil {
 		s.failDoc(w, r, err)
 		return
@@ -527,7 +528,7 @@ func (s *Server) v1CheckPost(w http.ResponseWriter, r *http.Request) {
 		s.failDoc(w, r, err)
 		return
 	}
-	p, err := s.store.Post(r.Context(), id)
+	p, err := s.store.PostOf(r.Context(), me(r), id)
 	if err != nil {
 		s.failDoc(w, r, err)
 		return

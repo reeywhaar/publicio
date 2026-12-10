@@ -117,8 +117,8 @@ function AgentList({
         <p className="text-sm font-medium">Agent access</p>
         <p className="text-xs text-muted">
           {agents.length
-            ? "Agents let in, and how long each has left."
-            : "No agent has access now."}
+            ? "Agents with access, and time left."
+            : "No agents have access."}
         </p>
       </div>
       {agents.length ? (
@@ -280,9 +280,9 @@ export function AgentAccessDialog({
       {link ? (
         <div className="flex flex-col gap-3 text-sm">
           <p>
-            Paste it into an agent. It opens a page saying what publicio is and
-            how to write and queue posts through its API, with a token that{" "}
-            {link.token.scope === "write" ? "reads and writes" : "reads"}.
+            Paste this link into an agent. It opens instructions for
+            publicio&apos;s API and a token that can{" "}
+            {link.token.scope === "write" ? "read and write" : "only read"}.
           </p>
           <div className="flex items-start gap-2 rounded-md bg-code-bg p-2">
             {/* A link, so the page can be looked at before it is handed over. */}
@@ -298,7 +298,7 @@ export function AgentAccessDialog({
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
             <span>
-              The token works {left(ends, now)} more; the link shows it for{" "}
+              Token expires in {left(ends, now)}. Link expires in{" "}
               {left(link.linkEnds, now)}.
             </span>
             <Button disabled={extend.isPending} onClick={() => extend.mutate()}>
@@ -316,13 +316,13 @@ export function AgentAccessDialog({
           }}
         >
           <p className="text-sm">
-            A link to paste into an agent: a page saying what publicio is and
-            how to use its API, with a token. The page shows the token for five
-            minutes; the token works for thirty, and more if you give it more.
+            Creates a link for an agent with instructions for publicio&apos;s
+            API and a token. The link works for 5 minutes, the token for 30, and
+            you can extend it.
           </p>
           <Group
             label="Can"
-            hint="Read takes every GET. Read and write also uploads pictures and writes, queues, changes and deletes posts."
+            hint="Read can only read. Read and write can also upload pictures and create, edit, schedule and delete posts."
           >
             <Segmented
               label="Can"

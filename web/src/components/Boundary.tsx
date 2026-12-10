@@ -42,7 +42,7 @@ export class Boundary extends Component<
       return (
         <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-4 text-center">
           <p className="text-sm text-accent">
-            Something broke and the page could not be shown.
+            Something went wrong. Try reloading the page.
           </p>
           <Button onClick={() => window.location.reload()}>Reload</Button>
         </main>

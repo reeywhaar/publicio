@@ -44,12 +44,12 @@ func (s *Server) accountOut(a store.Account, person func(int64) map[string]any) 
 		"problem":      a.Problem,
 		"tokenExpires": unixOr0(a.TokenExpiresAt),
 		"connected":    unixOr0(a.ConnectedAt),
-		"connectedBy":  person(a.ConnectedBy),
+		"connectedBy":  person(a.UserID),
 	}
 }
 
 func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.Accounts(r.Context())
+	list, err := s.store.AccountsOf(r.Context(), me(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -71,7 +71,7 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, err := s.store.Account(r.Context(), id)
+	a, err := s.store.AccountOf(r.Context(), me(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -98,7 +98,7 @@ func (s *Server) disconnect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, err := s.store.Disconnect(r.Context(), id)
+	a, err := s.store.Disconnect(r.Context(), me(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -114,7 +114,7 @@ func (s *Server) checkAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, err := s.store.Account(r.Context(), id)
+	a, err := s.store.AccountOf(r.Context(), me(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -130,7 +130,7 @@ func (s *Server) removeAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, err := s.store.RemoveAccount(r.Context(), id)
+	a, err := s.store.RemoveAccount(r.Context(), me(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -217,7 +217,7 @@ func (s *Server) connectBack(w http.ResponseWriter, r *http.Request) {
 	for _, me := range list {
 		a, err := s.store.Connect(r.Context(), store.Account{
 			Platform: store.PlatformInstagram, ExternalID: me.UserID, Username: me.Username, Name: me.Name,
-			PictureURL: me.PictureURL, AccessToken: tok.AccessToken, TokenExpiresAt: tok.ExpiresAt, ConnectedBy: u.ID,
+			PictureURL: me.PictureURL, AccessToken: tok.AccessToken, TokenExpiresAt: tok.ExpiresAt, UserID: u.ID,
 		})
 		if err != nil {
 			s.log.Error("a connected account could not be kept", "error", err.Error())

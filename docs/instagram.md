@@ -162,7 +162,7 @@ week old by reading its account, every hour it looks, which keeps the account's 
 and picture as they are on Instagram too.
 
 An account needs connecting again when Meta stops taking its token, or when its token is within a
-week of running out. Whoever connected it is mailed, at most every three days while nothing
+week of running out. Its user is mailed, at most every three days while nothing
 changes, and the account says so under Accounts. Its queued posts fail at their time until it is
 connected again.
 

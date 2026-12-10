@@ -36,7 +36,7 @@ describe("accounts", () => {
     postAccountsCheck.mockResolvedValue({
       ok: false,
       steps: [
-        { name: "Token", ok: true, said: "Reaches @studio." },
+        { name: "Token", ok: true, said: "Works for @studio." },
         {
           name: "Publishing",
           ok: false,
@@ -46,7 +46,7 @@ describe("accounts", () => {
     });
     mount(<Accounts />);
     fireEvent.click(await screen.findByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Reaches @studio.")).toBeTruthy();
+    expect(await screen.findByText("Works for @studio.")).toBeTruthy();
     expect(
       screen.getByText("Instagram: no permission (code 10)."),
     ).toBeTruthy();

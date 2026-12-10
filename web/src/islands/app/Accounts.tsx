@@ -67,11 +67,8 @@ export function Accounts() {
           ) : null}
           <div className="flex flex-wrap items-center gap-3">
             <p className="max-w-3xl flex-1 text-sm text-muted">
-              Instagram professional accounts, business or creator, connected
-              through Meta's sign-in, with Instagram or Facebook. One sign-in
-              can share several accounts. Each is shared by everybody who signs
-              in here, and whoever connected it is mailed if it needs connecting
-              again.
+              Business or creator Instagram accounts to post to. You can connect
+              several at once.
             </p>
             <Button
               variant="solid"
@@ -84,7 +81,7 @@ export function Accounts() {
           </div>
           {!configured ? (
             <p className="text-sm text-warn">
-              There is no Instagram app to connect through yet. Set{" "}
+              Instagram isn't set up. Set{" "}
               <code className="font-mono text-xs">
                 PUBLICIO_INSTAGRAM_APP_ID
               </code>
@@ -95,12 +92,12 @@ export function Accounts() {
               and{" "}
               <code className="font-mono text-xs">
                 PUBLICIO_INSTAGRAM_CONFIG_ID
-              </code>
-              , as docs/instagram.md says, with{" "}
+              </code>{" "}
+              (see docs/instagram.md) and use{" "}
               <code className="font-mono text-xs">
                 {me.data?.publicUrl}/oauth/instagram/callback
               </code>{" "}
-              as its redirect address.
+              as the redirect URL.
             </p>
           ) : null}
           {list.length ? (
@@ -120,8 +117,8 @@ export function Accounts() {
 
 const stateWords: Record<Account["state"], string> = {
   connected: "connected",
-  expired: "its token ran out",
-  broken: "Instagram stopped taking its token",
+  expired: "token expired",
+  broken: "needs reconnecting",
   disconnected: "disconnected",
 };
 
@@ -174,7 +171,6 @@ function AccountRow({ account: a }: { account: Account }) {
             <span title={dateTime(a.connected)}>
               {" · connected "}
               {ago(a.connected)}
-              {a.connectedBy ? ` by ${a.connectedBy.username}` : ""}
             </span>
           ) : null}
           {ok && a.tokenExpires ? (
@@ -210,7 +206,7 @@ function AccountRow({ account: a }: { account: Account }) {
                 await confirm({
                   title: `Disconnect @${a.username}?`,
                   message:
-                    "publicio forgets its token. Its posts stay, and those queued fail at their time unless it is connected again first.",
+                    "Its posts stay. Scheduled posts will fail unless you reconnect it.",
                   confirm: "Disconnect",
                   danger: true,
                 })
@@ -231,7 +227,7 @@ function AccountRow({ account: a }: { account: Account }) {
               await confirm({
                 title: `Remove @${a.username}?`,
                 message:
-                  "The account and every post of it are deleted from publicio: drafts, the queue, and the record of what was published. What is on Instagram stays there.",
+                  "Deletes the account and all its posts from publicio, including drafts and scheduled posts. Posts already on Instagram stay there.",
                 confirm: "Remove",
                 danger: true,
               })

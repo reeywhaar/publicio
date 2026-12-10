@@ -87,17 +87,16 @@ func (m *Mailer) later(about string, msg mail.Message) {
 // Reset mails a user the link to set a new password from, to the address they proved. Now, so a
 // link that could not be sent is thrown away rather than left waiting.
 func (m *Mailer) Reset(ctx context.Context, u store.User, link string, expires time.Time) error {
-	body := fmt.Sprintf("Somebody asked for a way back into the publicio account %s at %s.\n\n%s\n\n"+
-		"Open it to set a new password. It works once, until %s. Until it is used nothing has changed: "+
-		"your password still works, and you are still signed in wherever you were. If you did not ask "+
-		"for this, do nothing.\n", u.Username, m.base, link, stamp(expires))
-	return m.Send(ctx, mail.Message{To: u.Email, Subject: "Getting back into publicio", Body: body})
+	body := fmt.Sprintf("Someone asked to reset the password for %s on %s.\n\n%s\n\n"+
+		"Open the link to set a new password. It works once, until %s. Your current password keeps "+
+		"working until then. If you didn't ask for this, ignore this email.\n", u.Username, m.base, link, stamp(expires))
+	return m.Send(ctx, mail.Message{To: u.Email, Subject: "Reset your publicio password", Body: body})
 }
 
 // Code mails the code that proves somebody reads an address.
 func (m *Mailer) Code(ctx context.Context, u store.User, email, code string) error {
-	body := fmt.Sprintf("Your code is %s\n\nType it into publicio at %s to make %s the address of the "+
-		"account %s. It works for fifteen minutes. If you did not ask for it, do nothing.\n",
+	body := fmt.Sprintf("Your code is %s\n\nEnter it in publicio at %s to confirm %s for %s. It expires in "+
+		"15 minutes. If you didn't ask for this, ignore this email.\n",
 		code, m.base, email, u.Username)
 	return m.Send(ctx, mail.Message{To: email, Subject: "Your publicio code", Body: body})
 }
@@ -107,8 +106,8 @@ func (m *Mailer) Published(author store.User, a store.Account, p store.Post) {
 	if !author.Notify.Published || author.Email == "" {
 		return
 	}
-	body := fmt.Sprintf("Your post to @%s is published.\n\n%s\n\n%s\n", a.Username, excerpt(p.Caption), p.Permalink)
-	m.later("published", mail.Message{To: author.Email, Subject: "Published to @" + a.Username, Body: body})
+	body := fmt.Sprintf("Your post on @%s was published.\n\n%s\n\n%s\n", a.Username, excerpt(p.Caption), p.Permalink)
+	m.later("published", mail.Message{To: author.Email, Subject: "Post published on @" + a.Username, Body: body})
 }
 
 // Failed tells a post's author it did not go out, and why, when they want to know and have an
@@ -117,9 +116,9 @@ func (m *Mailer) Failed(author store.User, a store.Account, p store.Post) {
 	if !author.Notify.Failed || author.Email == "" {
 		return
 	}
-	body := fmt.Sprintf("Your post to @%s, due %s, was not published:\n\n%s\n\n%s\n\nOpen it to change it or try "+
-		"again: %s\n", a.Username, stamp(p.PublishAt), p.Error, excerpt(p.Caption), m.base+"/posts/"+fmt.Sprint(p.ID))
-	m.later("failed", mail.Message{To: author.Email, Subject: "Not published to @" + a.Username, Body: body})
+	body := fmt.Sprintf("Your post on @%s, scheduled for %s, failed to publish:\n\n%s\n\n%s\n\nOpen it to edit or "+
+		"retry: %s\n", a.Username, stamp(p.PublishAt), p.Error, excerpt(p.Caption), m.base+"/posts/"+fmt.Sprint(p.ID))
+	m.later("failed", mail.Message{To: author.Email, Subject: "Post failed to publish on @" + a.Username, Body: body})
 }
 
 // Reconnect tells whoever connected an account to connect it again: its token is running out,
@@ -128,9 +127,9 @@ func (m *Mailer) Reconnect(u store.User, a store.Account, why string) {
 	if !u.Notify.Tokens || u.Email == "" {
 		return
 	}
-	body := fmt.Sprintf("@%s needs connecting to publicio again, or nothing more is published to it.\n\n%s\n\n"+
-		"Connect it under Accounts: %s/accounts\n", a.Username, why, m.base)
-	m.later("reconnect", mail.Message{To: u.Email, Subject: "Connect @" + a.Username + " again", Body: body})
+	body := fmt.Sprintf("@%s needs to be reconnected to publicio. Until then, its posts won't publish.\n\n%s\n\n"+
+		"Reconnect it under Accounts: %s/accounts\n", a.Username, why, m.base)
+	m.later("reconnect", mail.Message{To: u.Email, Subject: "Reconnect @" + a.Username, Body: body})
 }
 
 // stamp is a moment in a letter, in UTC, which is all a server knows of where its reader is.

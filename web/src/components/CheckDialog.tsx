@@ -42,8 +42,7 @@ export function CheckDialog({
     >
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-muted">
-          Everything publishing takes, short of publishing: nothing appears on
-          Instagram.
+          Runs every publishing step except the last one. Nothing is posted.
         </p>
         {pending ? (
           <DummyLines count={3} />

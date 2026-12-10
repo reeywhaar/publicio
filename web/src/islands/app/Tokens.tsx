@@ -69,9 +69,9 @@ export function Tokens() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <p className="max-w-3xl flex-1 text-sm text-muted">
-            For scripts and agents. A token reaches{" "}
-            <code className="font-mono text-xs">/api/v1</code>, the accounts,
-            pictures and posts in JSON:API, described at{" "}
+            Tokens for scripts and agents to use the{" "}
+            <code className="font-mono text-xs">/api/v1</code> API, documented
+            at{" "}
             <a
               href="/api/v1/openapi.json"
               target="_blank"
@@ -80,10 +80,8 @@ export function Tokens() {
             >
               /api/v1/openapi.json
             </a>
-            . One that reads sees the accounts and the posts; one that reads and
-            writes also uploads pictures and writes, queues and deletes posts. A
-            token acts as you: the posts it writes are yours. An agent is let in
-            for half an hour from Agent access, at the top of every page.
+            . A token acts as you. For a temporary token for an agent, use Agent
+            access at the top of the page.
           </p>
           {/* At the right edge, over the list's: not after the sentence, whose width stops short. */}
           <div className="ml-auto flex gap-2">
@@ -127,8 +125,7 @@ function TokenRow({ token: t }: { token: Token }) {
     if (
       await confirm({
         title: `Revoke ${t.name}`,
-        message:
-          "Whatever uses this token is refused from now on. A revoked token cannot be brought back; issue a new one instead.",
+        message: "Anything using it will stop working. This can't be undone.",
         confirm: "Revoke",
         danger: true,
       })
@@ -233,10 +230,7 @@ function NewTokenDialog({
     >
       <form id="token" onSubmit={submit}>
         <Fields>
-          <Field
-            label="Name"
-            hint="Who uses it: the log names each request a token makes by this."
-          >
+          <Field label="Name" hint="Shown in the server log for each request.">
             <TextField
               data-autofocus
               className="w-full"
@@ -249,7 +243,7 @@ function NewTokenDialog({
           </Field>
           <Group
             label="Can"
-            hint="Read takes every GET. Read and write also uploads pictures and writes, queues, changes and deletes posts."
+            hint="Read can only read. Read and write can also upload pictures and create, edit, schedule and delete posts."
           >
             <Segmented
               label="Can"
@@ -260,7 +254,7 @@ function NewTokenDialog({
           </Group>
           <Field
             label="Expires after"
-            hint="It stops working this long after it is issued, however it is used."
+            hint="Expires this long after it's created."
           >
             <Select
               className="w-full"
@@ -276,7 +270,7 @@ function NewTokenDialog({
           </Field>
           <Field
             label="Expires after no use"
-            hint="It stops working when it has gone this long unused, so a token nothing uses any more ends by itself."
+            hint="Expires after this long without use."
           >
             <Select
               className="w-full"
@@ -321,10 +315,7 @@ function SecretDialog({
     >
       {made ? (
         <div className="flex flex-col gap-3 text-sm">
-          <p>
-            Copy it now: this is the only time it is shown. publicio keeps a
-            digest of it, which cannot be turned back into the token.
-          </p>
+          <p>Copy it now. It won&apos;t be shown again.</p>
           <div className="flex items-start gap-2 rounded-md bg-(--color-code-bg) p-2">
             <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">
               {made.secret}

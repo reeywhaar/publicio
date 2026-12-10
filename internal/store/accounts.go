@@ -11,9 +11,12 @@ import (
 // Platforms a post can go to.
 const PlatformInstagram = "instagram"
 
-// Account is one account on a platform that posts are published to.
+// Account is one user's connection to an account on a platform, which their posts are published
+// to. Two users connecting the same account have one each.
 type Account struct {
-	ID         int64
+	ID int64
+	// UserID is whose it is: who connected it, and the only one who sees it and its posts.
+	UserID     int64
 	Platform   string
 	ExternalID string
 	Username   string
@@ -26,9 +29,7 @@ type Account struct {
 	TokenExpiresAt time.Time
 	// TokenCheckedAt is when the token was last seen to reach the account.
 	TokenCheckedAt time.Time
-	// ConnectedBy is 0 when the user who connected it is gone.
-	ConnectedBy int64
-	ConnectedAt time.Time
+	ConnectedAt    time.Time
 	// Problem is why it cannot be posted to, as the platform said, "" when nothing did.
 	Problem string
 	// WarnedAt is when its user was last mailed that it needs connecting again.
@@ -56,25 +57,35 @@ func (a Account) State(now time.Time) string {
 	return AccountConnected
 }
 
-const accountColumns = `id, platform, external_id, username, name, picture_url, access_token,
-	token_expires_at, token_checked_at, coalesce(connected_by, 0), connected_at, problem, warned_at`
+const accountColumns = `id, user_id, platform, external_id, username, name, picture_url, access_token,
+	token_expires_at, token_checked_at, connected_at, problem, warned_at`
 
 func scanAccount(row interface{ Scan(...any) error }) (Account, error) {
 	var (
 		a                                 Account
 		expires, checked, connected, warn int64
 	)
-	err := row.Scan(&a.ID, &a.Platform, &a.ExternalID, &a.Username, &a.Name, &a.PictureURL, &a.AccessToken,
-		&expires, &checked, &a.ConnectedBy, &connected, &a.Problem, &warn)
+	err := row.Scan(&a.ID, &a.UserID, &a.Platform, &a.ExternalID, &a.Username, &a.Name, &a.PictureURL, &a.AccessToken,
+		&expires, &checked, &connected, &a.Problem, &warn)
 	a.TokenExpiresAt, a.TokenCheckedAt = fromUnix(expires), fromUnix(checked)
 	a.ConnectedAt, a.WarnedAt = fromUnix(connected), fromUnix(warn)
 	return a, err
 }
 
-// Accounts is every account, by platform and then name.
+// Accounts is every user's every account, by platform and then name: for the queue, which looks
+// after them all.
 func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
-	rows, err := s.reader.QueryContext(ctx,
-		`SELECT `+accountColumns+` FROM accounts ORDER BY platform, username COLLATE NOCASE, id`)
+	return s.accounts(ctx, `SELECT `+accountColumns+` FROM accounts ORDER BY platform, username COLLATE NOCASE, id`)
+}
+
+// AccountsOf is one user's accounts, by platform and then name.
+func (s *Store) AccountsOf(ctx context.Context, userID int64) ([]Account, error) {
+	return s.accounts(ctx, `SELECT `+accountColumns+` FROM accounts WHERE user_id = ?
+		ORDER BY platform, username COLLATE NOCASE, id`, userID)
+}
+
+func (s *Store) accounts(ctx context.Context, query string, args ...any) ([]Account, error) {
+	rows, err := s.reader.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("accounts: %w", err)
 	}
@@ -90,7 +101,18 @@ func (s *Store) Accounts(ctx context.Context) ([]Account, error) {
 	return out, rows.Err()
 }
 
-// Account is one account, or ErrNotFound.
+// AccountOf is one of a user's accounts, or ErrNotFound for one that is not, or is somebody
+// else's.
+func (s *Store) AccountOf(ctx context.Context, userID, id int64) (Account, error) {
+	a, err := s.Account(ctx, id)
+	if err == nil && a.UserID != userID {
+		return Account{}, NotFound("There is no account %d.", id)
+	}
+	return a, err
+}
+
+// Account is one account, whoever's, or ErrNotFound: for the queue, and for what has checked whose
+// it is already.
 func (s *Store) Account(ctx context.Context, id int64) (Account, error) {
 	a, err := scanAccount(s.reader.QueryRowContext(ctx, `SELECT `+accountColumns+` FROM accounts WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -102,23 +124,24 @@ func (s *Store) Account(ctx context.Context, id int64) (Account, error) {
 	return a, nil
 }
 
-// Connect keeps an account as a platform has just let it be connected: a new one, or one known
-// already, by the platform's id for it, with its new token, and nothing wrong with it any more.
+// Connect keeps an account as a platform has just let its user connect it: a new one, or one of
+// theirs known already, by the platform's id for it, with its new token, and nothing wrong with
+// it any more. Somebody else's connection to the same account is theirs, and left alone.
 func (s *Store) Connect(ctx context.Context, a Account) (Account, error) {
 	now := s.Now()
 	var id int64
 	err := s.writer.QueryRowContext(ctx,
-		`INSERT INTO accounts (platform, external_id, username, name, picture_url, access_token,
-		   token_expires_at, token_checked_at, connected_by, connected_at)
+		`INSERT INTO accounts (user_id, platform, external_id, username, name, picture_url, access_token,
+		   token_expires_at, token_checked_at, connected_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT (platform, external_id) DO UPDATE SET
+		 ON CONFLICT (user_id, platform, external_id) DO UPDATE SET
 		   username = excluded.username, name = excluded.name, picture_url = excluded.picture_url,
 		   access_token = excluded.access_token, token_expires_at = excluded.token_expires_at,
-		   token_checked_at = excluded.token_checked_at, connected_by = excluded.connected_by,
-		   connected_at = excluded.connected_at, problem = '', warned_at = 0
+		   token_checked_at = excluded.token_checked_at, connected_at = excluded.connected_at,
+		   problem = '', warned_at = 0
 		 RETURNING id`,
-		a.Platform, a.ExternalID, a.Username, a.Name, a.PictureURL, a.AccessToken,
-		unix(a.TokenExpiresAt), unix(now), nullID(a.ConnectedBy), unix(now)).Scan(&id)
+		a.UserID, a.Platform, a.ExternalID, a.Username, a.Name, a.PictureURL, a.AccessToken,
+		unix(a.TokenExpiresAt), unix(now), unix(now)).Scan(&id)
 	if err != nil {
 		return Account{}, fmt.Errorf("connect an account: %w", err)
 	}
@@ -155,10 +178,10 @@ func (s *Store) Warned(ctx context.Context, id int64) error {
 	return err
 }
 
-// Disconnect forgets an account's token. The account and its posts stay, and connecting it
-// again takes up where they were.
-func (s *Store) Disconnect(ctx context.Context, id int64) (Account, error) {
-	a, err := s.Account(ctx, id)
+// Disconnect forgets one of a user's accounts' token. The account and its posts stay, and
+// connecting it again takes up where they were.
+func (s *Store) Disconnect(ctx context.Context, userID, id int64) (Account, error) {
+	a, err := s.AccountOf(ctx, userID, id)
 	if err != nil {
 		return Account{}, err
 	}
@@ -170,9 +193,10 @@ func (s *Store) Disconnect(ctx context.Context, id int64) (Account, error) {
 	return a, nil
 }
 
-// RemoveAccount deletes an account and every post of it. Not while one is being published.
-func (s *Store) RemoveAccount(ctx context.Context, id int64) (Account, error) {
-	a, err := s.Account(ctx, id)
+// RemoveAccount deletes one of a user's accounts and every post of it. Not while one is being
+// published.
+func (s *Store) RemoveAccount(ctx context.Context, userID, id int64) (Account, error) {
+	a, err := s.AccountOf(ctx, userID, id)
 	if err != nil {
 		return Account{}, err
 	}

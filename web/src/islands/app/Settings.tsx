@@ -49,10 +49,9 @@ function RelayPanel() {
     <Panel title="Mail relay" state={relay}>
       <div className="flex flex-col gap-3">
         <p className="max-w-3xl text-sm text-muted">
-          publicio hands mail to a relay you already have, at the email each
-          user proves: the code that proves it, a link when a password is
-          forgotten, a post published or not, an account to connect again.
-          Without one nothing is mailed, and nobody can add an email.
+          publicio sends mail through your SMTP server: email confirmation
+          codes, password resets and notifications. Without it, no mail is sent
+          and users can&apos;t add an email.
         </p>
         <p className="text-sm">
           {configured ? (
@@ -63,12 +62,12 @@ function RelayPanel() {
               · {relay.data?.security} · from {relay.data?.fromAddress}
             </>
           ) : (
-            <span className="text-muted">Not set up. Nothing is mailed.</span>
+            <span className="text-muted">Not set up.</span>
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setEditing(true)}>
-            {configured ? "Change it…" : "Set it up…"}
+            {configured ? "Edit…" : "Set up…"}
           </Button>
           {configured ? (
             <>
@@ -78,10 +77,10 @@ function RelayPanel() {
                 onClick={async () => {
                   if (
                     await confirm({
-                      title: "Forget the relay?",
+                      title: "Remove the mail relay?",
                       message:
-                        "Nothing is mailed from then on: no links, and no word of posts or accounts.",
-                      confirm: "Forget it",
+                        "No mail will be sent: no password resets or notifications.",
+                      confirm: "Remove",
                       danger: true,
                     })
                   ) {

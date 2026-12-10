@@ -73,7 +73,7 @@ func (p *Publisher) Check(ctx context.Context, a store.Account, by int64) Check 
 			p.log.Error("a token's check could not be kept", "account", a.ID, "error", err.Error())
 		}
 	}
-	if !step("Token", err, "Reaches @"+me.Username+".") {
+	if !step("Token", err, "Works for @"+me.Username+".") {
 		return c
 	}
 
@@ -87,8 +87,7 @@ func (p *Publisher) Check(ctx context.Context, a store.Account, by int64) Check 
 	}
 
 	err = p.tryPicture(ctx, token, user, by)
-	if !step("Picture", err, "Instagram fetched a test picture from here and made a post of it. "+
-		"It was not published, and Instagram forgets it in a day.") {
+	if !step("Picture", err, "Instagram downloaded a test picture from publicio and accepted it. Nothing was published.") {
 		return c
 	}
 	c.OK = true
@@ -135,7 +134,7 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 	}()
 	step := func(name string, err error, said string) bool {
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("Instagram had not made the post after %s; publishing waits longer, and may get further", checkPostFor)
+			err = fmt.Errorf("Instagram didn't finish within %s. Publishing waits longer, so it may still work", checkPostFor)
 		}
 		if err != nil {
 			said = sentence(err)
@@ -155,7 +154,7 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 			err = errors.New(strings.Join(problems, " "))
 		}
 	}
-	if !step("Rules", err, "Nothing Instagram is known to refuse.") {
+	if !step("Rules", err, "No problems found.") {
 		return c
 	}
 
@@ -165,7 +164,7 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 	if err == nil {
 		err = p.ready(ctx, a.AccessToken, container)
 	}
-	if !step("Instagram", err, fmt.Sprintf("Instagram took the post as it is: %s. It was not published, and Instagram forgets it in a day.", carries(post))) {
+	if !step("Instagram", err, fmt.Sprintf("Instagram accepted the post: %s. Nothing was published.", carries(post))) {
 		return c
 	}
 	c.OK = true

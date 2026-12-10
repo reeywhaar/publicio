@@ -232,7 +232,33 @@ func jsonOf(v any) string {
 	return string(raw)
 }
 
-// Post is one post with its pictures, or ErrNotFound.
+// PostOf is one of a user's posts, one to an account of theirs, or ErrNotFound for one that is
+// not, or is somebody else's.
+func (s *Store) PostOf(ctx context.Context, userID int64, id string) (Post, error) {
+	if err := s.owns(ctx, s.reader, userID, id); err != nil {
+		return Post{}, err
+	}
+	return s.Post(ctx, id)
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// owns refuses a post that is not one of a user's as not there at all: what is somebody else's is
+// not said to exist.
+func (s *Store) owns(ctx context.Context, q querier, userID int64, id string) error {
+	var owner int64
+	err := q.QueryRowContext(ctx,
+		`SELECT a.user_id FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?`, id).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != userID) {
+		return NotFound("There is no post %s.", id)
+	}
+	return err
+}
+
+// Post is one post with its pictures, whoever's, or ErrNotFound: for the queue, and for what has
+// checked whose it is already.
 func (s *Store) Post(ctx context.Context, id string) (Post, error) {
 	p, err := scanPost(s.reader.QueryRowContext(ctx, `SELECT `+postColumns+` FROM posts WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -253,6 +279,8 @@ type PostQuery struct {
 	// Statuses are the statuses to list, every one when empty.
 	Statuses  []string
 	AccountID int64
+	// UserID is whose posts, those to their accounts; everybody's when 0, which only the queue asks.
+	UserID int64
 	// Tag is a tag the posts have, as somebody wrote it; any when empty.
 	Tag    string
 	Limit  int
@@ -265,6 +293,10 @@ func (q PostQuery) where() ([]string, []any) {
 		where []string
 		args  []any
 	)
+	if q.UserID != 0 {
+		where = append(where, "account_id IN (SELECT id FROM accounts WHERE user_id = ?)")
+		args = append(args, q.UserID)
+	}
 	if q.AccountID != 0 {
 		where = append(where, "account_id = ?")
 		args = append(args, q.AccountID)
@@ -533,9 +565,9 @@ func Tidy(in PostInput) (PostInput, error) {
 	return in, nil
 }
 
-// checkInput is what every post must be, whatever its platform: a known account, a draft or a
-// post queued, and pictures that were uploaded.
-func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error {
+// checkInput is what every post must be, whatever its platform: to one of its user's accounts, a
+// draft or a post queued, and with pictures they uploaded.
+func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, userID int64, in *PostInput) error {
 	if in.Status != StatusDraft && in.Status != StatusQueued {
 		return Invalid("A post is written as a draft or queued: status is %q or %q.", StatusDraft, StatusQueued)
 	}
@@ -545,7 +577,7 @@ func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error
 	}
 	*in = tidy
 	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE id = ?`, in.AccountID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE id = ? AND user_id = ?`, in.AccountID, userID).Scan(&exists); err != nil {
 		return err
 	}
 	if exists == 0 {
@@ -557,7 +589,7 @@ func (s *Store) checkInput(ctx context.Context, tx *sql.Tx, in *PostInput) error
 			return Invalid("Picture %s is in the post twice.", m.ID)
 		}
 		seen[m.ID] = true
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE id = ?`, m.ID).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media WHERE id = ? AND user_id = ?`, m.ID, userID).Scan(&exists); err != nil {
 			return err
 		}
 		if exists == 0 {
@@ -589,7 +621,7 @@ func (s *Store) CreatePost(ctx context.Context, authorID int64, in PostInput) (P
 	var id string
 	now := s.Now()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		if err := s.checkInput(ctx, tx, &in); err != nil {
+		if err := s.checkInput(ctx, tx, authorID, &in); err != nil {
 			return err
 		}
 		for range 5 {
@@ -621,8 +653,11 @@ func (s *Store) CreatePost(ctx context.Context, authorID int64, in PostInput) (P
 
 // UpdatePost rewrites a post that is a draft, queued or failed. What an earlier attempt left is
 // forgotten: what is published now is what was just written.
-func (s *Store) UpdatePost(ctx context.Context, id string, in PostInput) (Post, error) {
+func (s *Store) UpdatePost(ctx context.Context, userID int64, id string, in PostInput) (Post, error) {
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := s.owns(ctx, tx, userID, id); err != nil {
+			return err
+		}
 		if err := editableIn(ctx, tx, id); err != nil {
 			return err
 		}
@@ -635,7 +670,7 @@ func (s *Store) UpdatePost(ctx context.Context, id string, in PostInput) (Post, 
 				return Changed("Not saved: the post was changed elsewhere since it was opened here.")
 			}
 		}
-		if err := s.checkInput(ctx, tx, &in); err != nil {
+		if err := s.checkInput(ctx, tx, userID, &in); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
@@ -661,12 +696,15 @@ func (s *Store) UpdatePost(ctx context.Context, id string, in PostInput) (Post, 
 
 // SetTags rewrites a post's tags and nothing else, whatever its status: they are publicio's and
 // go to no platform, so a post that is out is tied to one written after it.
-func (s *Store) SetTags(ctx context.Context, id string, tags []string) (Post, error) {
+func (s *Store) SetTags(ctx context.Context, userID int64, id string, tags []string) (Post, error) {
 	tags, err := Tags(tags)
 	if err != nil {
 		return Post{}, err
 	}
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := s.owns(ctx, tx, userID, id); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE posts SET updated_at = ?, version = version + 1 WHERE id = ?`, unix(s.Now()), id)
 		if err != nil {
 			return err
@@ -701,9 +739,10 @@ func editableIn(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// DeletePost forgets a post: not one being sent. A published post stays on its platform.
-func (s *Store) DeletePost(ctx context.Context, id string) (Post, error) {
-	p, err := s.Post(ctx, id)
+// DeletePost forgets one of a user's posts: not one being sent. A published post stays on its
+// platform.
+func (s *Store) DeletePost(ctx context.Context, userID int64, id string) (Post, error) {
+	p, err := s.PostOf(ctx, userID, id)
 	if err != nil {
 		return Post{}, err
 	}

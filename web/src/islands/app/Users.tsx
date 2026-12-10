@@ -38,8 +38,8 @@ export function Users() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <p className="max-w-3xl flex-1 text-sm text-muted">
-            Everybody here sees and does everything: the accounts, and every
-            post. A post says who wrote it.
+            Each user connects their own Instagram accounts and sees only their
+            own posts.
           </p>
           <Button
             className="ml-auto"
@@ -115,7 +115,7 @@ function UserRow({
                 await confirm({
                   title: `A new password for ${u.username}?`,
                   message:
-                    "A link to set a new password is made, for you to pass on. Nothing changes until it is used: their password works, and they stay signed in.",
+                    "Creates a password reset link for you to send them. Their current password works until they use it.",
                   confirm: "Make a link",
                 })
               ) {
@@ -135,8 +135,8 @@ function UserRow({
               await confirm({
                 title: `Remove ${u.username}?`,
                 message: self
-                  ? "You are signed out, and cannot sign in again. Your posts stay."
-                  : "They are signed out, and cannot sign in again. Their posts and the accounts they connected stay.",
+                  ? "You'll be signed out, and your accounts and posts here will be deleted. Posts already on Instagram stay there."
+                  : "They'll be signed out, and their accounts and posts here will be deleted. Posts already on Instagram stay there.",
                 confirm: "Remove",
                 danger: true,
               })
@@ -177,9 +177,9 @@ function LinkDialog({
         <div className="flex flex-col gap-3 text-sm">
           <p>
             {made.user
-              ? `Send it to ${made.user.username}. It opens a page to set a new password, which signs them out everywhere else.`
-              : "Send it to whoever you are letting in. It opens a page to choose their username and password."}{" "}
-            Copy it now: it is not shown again.
+              ? `Send this link to ${made.user.username}. It lets them set a new password.`
+              : "Send this link to the person you're inviting. They'll choose a username and password."}{" "}
+            Copy it now. It won&apos;t be shown again.
           </p>
           <div className="flex items-start gap-2 rounded-md bg-code-bg p-2">
             <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">

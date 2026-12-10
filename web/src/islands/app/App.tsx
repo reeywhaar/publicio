@@ -29,11 +29,9 @@ function Page({ route }: { route: Route }) {
     case "missing":
       return (
         <main className="flex flex-1 flex-col items-center justify-center gap-3 p-4">
-          <p className="text-sm text-muted">
-            There is nothing at this address.
-          </p>
+          <p className="text-sm text-muted">Page not found.</p>
           <Link href={paths.posts()} className="text-sm underline">
-            Go to the queue
+            Go to posts
           </Link>
         </main>
       );

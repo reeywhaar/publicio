@@ -74,7 +74,7 @@ describe("signing in", () => {
     expect(screen.queryByLabelText("Password")).toBeNull();
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send me a link" }));
-    expect(await screen.findByText(/a link is on its way/)).toBeTruthy();
+    expect(await screen.findByText(/reset link is on its way/)).toBeTruthy();
     expect(postAuthForgot).toHaveBeenCalledWith({ email: "ada@example.com" });
   });
 });

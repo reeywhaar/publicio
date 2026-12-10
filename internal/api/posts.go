@@ -66,8 +66,20 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// me is whose request it is: whose accounts, posts and pictures it reaches, and no one else's.
+func me(r *http.Request) int64 { return callerOf(r).user.ID }
+
+// mediaOf is one of the caller's pictures, or ErrNotFound for one that is somebody else's.
+func (s *Server) mediaOf(r *http.Request, id string) (store.Media, error) {
+	m, err := s.store.GetMedia(r.Context(), id)
+	if err == nil && m.UserID != me(r) {
+		return store.Media{}, store.NotFound("There is no picture %s.", id)
+	}
+	return m, err
+}
+
 func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
-	m, err := s.store.GetMedia(r.Context(), r.PathValue("id"))
+	m, err := s.mediaOf(r, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -92,8 +104,8 @@ type lookups struct {
 	person   func(int64) map[string]any
 }
 
-func (s *Server) lookups(ctx context.Context) (lookups, error) {
-	list, err := s.store.Accounts(ctx)
+func (s *Server) lookups(ctx context.Context, userID int64) (lookups, error) {
+	list, err := s.store.AccountsOf(ctx, userID)
 	if err != nil {
 		return lookups{}, err
 	}
@@ -215,6 +227,7 @@ func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	q.UserID = me(r)
 	posts, total, err := s.store.Posts(r.Context(), q)
 	if err != nil {
 		s.fail(w, r, err)
@@ -225,7 +238,7 @@ func (s *Server) listPosts(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	l, err := s.lookups(r.Context())
+	l, err := s.lookups(r.Context(), me(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -264,12 +277,12 @@ func (s *Server) getPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answerPost(w http.ResponseWriter, r *http.Request, id string, status int) {
-	p, err := s.store.Post(r.Context(), id)
+	p, err := s.store.PostOf(r.Context(), me(r), id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	l, err := s.lookups(r.Context())
+	l, err := s.lookups(r.Context(), me(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -335,7 +348,7 @@ func (s *Server) savePost(ctx context.Context, id string, author int64, in store
 	}
 	in.Location = instagram.LocationID(in.Location)
 	if in.Status == store.StatusQueued {
-		a, p, err := s.unsaved(ctx, in)
+		a, p, err := s.unsaved(ctx, author, in)
 		if err != nil {
 			return store.Post{}, nil, err
 		}
@@ -350,7 +363,7 @@ func (s *Server) savePost(ctx context.Context, id string, author int64, in store
 	if id == "" {
 		p, err = s.store.CreatePost(ctx, author, in)
 	} else {
-		p, err = s.store.UpdatePost(ctx, id, in)
+		p, err = s.store.UpdatePost(ctx, author, id, in)
 	}
 	if err != nil {
 		return store.Post{}, nil, err
@@ -364,7 +377,7 @@ func (s *Server) savePost(ctx context.Context, id string, author int64, in store
 
 // unsaved is a post as it would be once written, and its account: for saying what keeps it from
 // being published, and checking it with Instagram, before it is kept, or without its being.
-func (s *Server) unsaved(ctx context.Context, in store.PostInput) (store.Account, store.Post, error) {
+func (s *Server) unsaved(ctx context.Context, userID int64, in store.PostInput) (store.Account, store.Post, error) {
 	if in.Kind == "" {
 		in.Kind = instagram.KindPost
 	}
@@ -373,7 +386,7 @@ func (s *Server) unsaved(ctx context.Context, in store.PostInput) (store.Account
 	if err != nil {
 		return store.Account{}, store.Post{}, err
 	}
-	a, err := s.store.Account(ctx, in.AccountID)
+	a, err := s.store.AccountOf(ctx, userID, in.AccountID)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.Account{}, store.Post{}, store.Invalid("There is no account %d.", in.AccountID)
 	}
@@ -386,7 +399,7 @@ func (s *Server) unsaved(ctx context.Context, in store.PostInput) (store.Account
 	}
 	for _, ref := range in.Media {
 		m, err := s.store.GetMedia(ctx, ref.ID)
-		if err != nil {
+		if err != nil || m.UserID != userID {
 			return store.Account{}, store.Post{}, store.Invalid("There is no picture %s; upload it first.", ref.ID)
 		}
 		p.Media = append(p.Media, store.PostMedia{Media: m, AltText: ref.AltText, People: ref.People})
@@ -401,7 +414,7 @@ func (s *Server) checkDraft(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	a, p, err := s.unsaved(r.Context(), req.input())
+	a, p, err := s.unsaved(r.Context(), me(r), req.input())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -473,7 +486,7 @@ func (s *Server) putTags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tag(r *http.Request, id string, tags []string) error {
-	p, err := s.store.SetTags(r.Context(), id, tags)
+	p, err := s.store.SetTags(r.Context(), me(r), id, tags)
 	if err == nil {
 		s.log.Info("post tagged", "post", p.ID, "tags", len(p.Tags), "user", callerOf(r).user.ID)
 	}
@@ -493,7 +506,7 @@ func (s *Server) deletePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removePost(r *http.Request, id string) error {
-	p, err := s.store.DeletePost(r.Context(), id)
+	p, err := s.store.DeletePost(r.Context(), me(r), id)
 	if err == nil {
 		s.log.Info("post deleted", "post", p.ID, "status", p.Status, "user", callerOf(r).user.ID)
 	}

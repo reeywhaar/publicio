@@ -63,7 +63,7 @@ describe("API tokens", () => {
       }),
     );
     expect(await screen.findByText("pio_a1b2c3d4e5f60718_secret")).toBeTruthy();
-    expect(screen.getByText(/the only time it is shown/)).toBeTruthy();
+    expect(screen.getByText(/be shown again/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(screen.queryByText("pio_a1b2c3d4e5f60718_secret")).toBeNull(),

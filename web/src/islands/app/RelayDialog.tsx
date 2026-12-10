@@ -147,7 +147,7 @@ export function RelayDialog({
           </Field>
           <Field
             label="Username"
-            hint="Leave both blank for a relay that wants no credentials."
+            hint="Leave empty if your server doesn't need a login."
           >
             <TextField
               className="w-full"
@@ -160,7 +160,7 @@ export function RelayDialog({
             label="Password"
             hint={
               relay.data?.passwordSet
-                ? "Stored. Leave blank to keep it."
+                ? "Saved. Leave empty to keep it."
                 : undefined
             }
           >
@@ -193,8 +193,8 @@ export function RelayDialog({
         {check.isSuccess ? (
           <p className="mt-3 text-sm text-good">
             {form.username
-              ? "Reached it, secured the connection and signed in. Nothing was sent."
-              : "Reached it and secured the connection. Nothing was sent."}
+              ? "Connected and signed in. No mail was sent."
+              : "Connected. No mail was sent."}
           </p>
         ) : check.error ? (
           <p className="mt-3 text-sm text-accent">

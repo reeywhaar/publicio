@@ -9,9 +9,9 @@ static binary, one SQLite file, one port. X and Facebook are to follow.
   queue says what goes when. What Instagram would refuse is refused on queuing, with each reason.
 - **Tags** tie posts together, as one to Instagram and its twin elsewhere: typed separated by
   commas, and one pressed lists every post that has it.
-- **Accounts connected through Meta's sign-in**, with Instagram or Facebook: press Connect
-  Instagram and share one account or several. Each token is tried every week, and whoever
-  connected an account is mailed if it needs connecting again.
+- **Accounts connected through Meta's sign-in**, with Instagram or Facebook: each user connects
+  their own, one or several at once, and sees only their own posts. Tokens are checked weekly,
+  and you get an email if an account needs reconnecting.
 - **Users**, each with a username and a password of their own: the first from an invitation the
   log shows, the rest invited with a link. Each adds an email once there is a relay, proved with a
   code, for a forgotten password's link and the mail they choose.

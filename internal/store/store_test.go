@@ -291,7 +291,7 @@ func account(t *testing.T, st *Store) (User, Account, Media) {
 	u := must(st.MakeUser(ctx, "ada", "first password"))
 	a := must(st.Connect(ctx, Account{
 		Platform: PlatformInstagram, ExternalID: "1789", Username: "studio", AccessToken: "token",
-		TokenExpiresAt: st.Now().Add(60 * 24 * time.Hour), ConnectedBy: u.ID,
+		TokenExpiresAt: st.Now().Add(60 * 24 * time.Hour), UserID: u.ID,
 	}))
 	m := must(st.AddMedia(ctx, Media{ID: "picture", UserID: u.ID, Width: 1080, Height: 1080, Bytes: 1000}))
 	return u, a, m
@@ -315,10 +315,10 @@ func TestThePostDueSoonestIsClaimedAndNothingElseTakesIt(t *testing.T) {
 	if p == nil || p.ID != sooner.ID || p.Status != StatusPublishing || p.Attempts != 1 {
 		t.Fatalf("claimed %+v, want the sooner post, publishing", p)
 	}
-	if _, err := st.UpdatePost(ctx, p.ID, in(0)); !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdatePost(ctx, u.ID, p.ID, in(0)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a post being published was changed: %v", err)
 	}
-	if _, err := st.DeletePost(ctx, p.ID); !errors.Is(err, ErrConflict) {
+	if _, err := st.DeletePost(ctx, u.ID, p.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a post being published was deleted: %v", err)
 	}
 	if next := must(st.ClaimDue(ctx)); next == nil || next.ID != later.ID {
@@ -364,7 +364,7 @@ func TestRewritingAFailedPostForgetsWhatTheLastAttemptLeft(t *testing.T) {
 	if err := st.MarkFailed(ctx, p.ID, "Instagram said no."); err != nil {
 		t.Fatal(err)
 	}
-	got := must(st.UpdatePost(ctx, p.ID, in))
+	got := must(st.UpdatePost(ctx, u.ID, p.ID, in))
 	if got.Status != StatusQueued || got.Error != "" || got.ContainerID != "" || got.Attempts != 0 {
 		t.Fatalf("rewritten: %+v", got)
 	}
@@ -383,7 +383,7 @@ func TestAPublishedPostIsNotRewritten(t *testing.T) {
 	if err := st.MarkPublished(ctx, p.ID, "media", "https://instagram.com/p/x"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdatePost(ctx, p.ID, in); !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdatePost(ctx, u.ID, p.ID, in); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a published post was rewritten: %v", err)
 	}
 }
@@ -416,11 +416,11 @@ func TestConnectingAnAccountAgainTakesUpWhereItWas(t *testing.T) {
 	ctx := context.Background()
 	u, a, m := account(t, st)
 	p := must(st.CreatePost(ctx, u.ID, PostInput{AccountID: a.ID, Kind: "post", Status: StatusDraft, Media: []MediaRef{{ID: m.ID}}}))
-	must(st.Disconnect(ctx, a.ID))
+	must(st.Disconnect(ctx, u.ID, a.ID))
 	if got := must(st.Account(ctx, a.ID)); got.State(st.Now()) != AccountDisconnected {
 		t.Fatalf("a disconnected account is %s", got.State(st.Now()))
 	}
-	again := must(st.Connect(ctx, Account{Platform: PlatformInstagram, ExternalID: "1789", Username: "studio.new", AccessToken: "new"}))
+	again := must(st.Connect(ctx, Account{UserID: u.ID, Platform: PlatformInstagram, ExternalID: "1789", Username: "studio.new", AccessToken: "new"}))
 	if again.ID != a.ID || again.Username != "studio.new" || again.State(st.Now()) != AccountConnected {
 		t.Fatalf("connected again as %+v", again)
 	}
@@ -486,18 +486,18 @@ func TestTagsTiePostsTogetherAndAPublishedPostTakesThem(t *testing.T) {
 	if err := st.MarkPublished(ctx, ig.ID, "media", "https://instagram.com/p/x"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdatePost(ctx, ig.ID, in(StatusQueued, "x")); !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdatePost(ctx, u.ID, ig.ID, in(StatusQueued, "x")); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a published post was rewritten: %v", err)
 	}
-	out := must(st.SetTags(ctx, ig.ID, []string{"launch", "X Twin"}))
+	out := must(st.SetTags(ctx, u.ID, ig.ID, []string{"launch", "X Twin"}))
 	if out.Status != StatusPublished || !slices.Equal(out.Tags, []string{"launch", "x twin"}) {
 		t.Fatalf("tagged once out: %s %q", out.Status, out.Tags)
 	}
-	if _, err := st.SetTags(ctx, "zzzzzzzz", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SetTags(ctx, u.ID, "zzzzzzzz", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("tags for no post: %v", err)
 	}
 
-	must(st.DeletePost(ctx, twin.ID))
+	must(st.DeletePost(ctx, u.ID, twin.ID))
 	var left int
 	if err := st.reader.QueryRowContext(ctx, `SELECT count(*) FROM post_tags WHERE post_id = ?`, twin.ID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("a deleted post's tags stayed: %d %v", left, err)
@@ -523,23 +523,78 @@ func TestAPostWrittenOverAChangeMadeSinceItWasReadIsRefusedUnlessForced(t *testi
 		t.Fatalf("a new post's version: %d", p.Version)
 	}
 	// Somebody else changes it: its tags, which count.
-	if got := must(st.SetTags(ctx, p.ID, []string{"x"})); got.Version != 2 {
+	if got := must(st.SetTags(ctx, u.ID, p.ID, []string{"x"})); got.Version != 2 {
 		t.Fatalf("version after tags: %d", got.Version)
 	}
 	in.Caption, in.Version = "Mine, from the first version", p.Version
-	if _, err := st.UpdatePost(ctx, p.ID, in); !errors.Is(err, ErrChanged) || !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdatePost(ctx, u.ID, p.ID, in); !errors.Is(err, ErrChanged) || !errors.Is(err, ErrConflict) {
 		t.Fatalf("written over a change: %v", err)
 	}
 	if got := must(st.Post(ctx, p.ID)); got.Caption != "First" {
 		t.Fatalf("the refused write was kept: %q", got.Caption)
 	}
 	in.Version = 0
-	got := must(st.UpdatePost(ctx, p.ID, in))
+	got := must(st.UpdatePost(ctx, u.ID, p.ID, in))
 	if got.Caption != "Mine, from the first version" || got.Version != 3 {
 		t.Fatalf("forced: %q, version %d", got.Caption, got.Version)
 	}
 	in.Version = got.Version
-	if got := must(st.UpdatePost(ctx, p.ID, in)); got.Version != 4 {
+	if got := must(st.UpdatePost(ctx, u.ID, p.ID, in)); got.Version != 4 {
 		t.Fatalf("written over its own version: %d", got.Version)
+	}
+}
+
+func TestEachUserHasTheirOwnAccountsAndPostsAndTheSameAccountTwice(t *testing.T) {
+	st, _ := openStore(t)
+	ctx := context.Background()
+	ada, a, m := account(t, st)
+	bob := must(st.MakeUser(ctx, "bob", "bob's password"))
+	// The same Instagram account, connected by Bob too: a connection of his own.
+	b := must(st.Connect(ctx, Account{UserID: bob.ID, Platform: PlatformInstagram, ExternalID: a.ExternalID, Username: "studio", AccessToken: "bob's"}))
+	if b.ID == a.ID || b.UserID != bob.ID {
+		t.Fatalf("Bob's connection: %+v, Ada's: %+v", b, a)
+	}
+	if got := must(st.Account(ctx, a.ID)); got.AccessToken != "token" {
+		t.Fatalf("Bob connecting changed Ada's: %+v", got)
+	}
+	if list := must(st.AccountsOf(ctx, bob.ID)); len(list) != 1 || list[0].ID != b.ID {
+		t.Fatalf("Bob's accounts: %+v", list)
+	}
+	if _, err := st.AccountOf(ctx, bob.ID, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Ada's account, to Bob: %v", err)
+	}
+
+	in := PostInput{AccountID: a.ID, Kind: "post", Status: StatusDraft, Media: []MediaRef{{ID: m.ID}}}
+	p := must(st.CreatePost(ctx, ada.ID, in))
+	if _, err := st.CreatePost(ctx, bob.ID, in); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Bob posting to Ada's account, with her picture: %v", err)
+	}
+	for what, err := range map[string]error{
+		"read":   func() error { _, err := st.PostOf(ctx, bob.ID, p.ID); return err }(),
+		"write":  func() error { _, err := st.UpdatePost(ctx, bob.ID, p.ID, in); return err }(),
+		"tag":    func() error { _, err := st.SetTags(ctx, bob.ID, p.ID, []string{"x"}); return err }(),
+		"delete": func() error { _, err := st.DeletePost(ctx, bob.ID, p.ID); return err }(),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("Bob's %s of Ada's post: %v", what, err)
+		}
+	}
+	if _, total := mustList(t, st, PostQuery{UserID: bob.ID, Limit: 50}); total != 0 {
+		t.Fatalf("Bob lists %d posts", total)
+	}
+	if _, total := mustList(t, st, PostQuery{UserID: ada.ID, Limit: 50}); total != 1 {
+		t.Fatalf("Ada lists %d posts", total)
+	}
+
+	// Ada goes, and her accounts and posts with her; Bob's connection stays.
+	must(st.DeleteUser(ctx, ada.ID))
+	if _, err := st.Account(ctx, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted user's account: %v", err)
+	}
+	if _, err := st.Post(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted user's post: %v", err)
+	}
+	if _, err := st.Account(ctx, b.ID); err != nil {
+		t.Fatalf("Bob's connection: %v", err)
 	}
 }

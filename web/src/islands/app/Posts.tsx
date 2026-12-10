@@ -126,10 +126,7 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
 
       {none ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-line bg-bg p-4 text-sm">
-          <p>
-            Posts go to an account. Connect an Instagram account first, and
-            write the first post here.
-          </p>
+          <p>Connect an Instagram account to start posting.</p>
           <Link href={paths.accounts} className={buttonLook("quiet")}>
             Go to Accounts
           </Link>
@@ -143,7 +140,7 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
         <DummyRows count={4} className="[&>*]:h-20" />
       ) : list.length === 0 ? (
         <p className="text-sm text-muted">
-          {tag ? `Nothing here is tagged ${tag}.` : emptyWords[tab]}
+          {tag ? `No posts tagged ${tag}.` : emptyWords[tab]}
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-bg">
@@ -185,11 +182,10 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
 }
 
 const emptyWords: Record<Tab, string> = {
-  queue:
-    "Nothing is queued. A post queued for later waits here until its time.",
+  queue: "Nothing scheduled.",
   drafts: "No drafts.",
-  published: "Nothing has been published from here yet.",
-  failed: "Nothing has failed.",
+  published: "Nothing published yet.",
+  failed: "No failed posts.",
 };
 
 /** The tab a post is listed under. */
@@ -244,7 +240,6 @@ function PostRow({ post: p, tab, tag }: { post: Post; tab: Tab; tag: Tag }) {
             <span className="font-mono text-faint">{p.id}</span>
             <span className="font-medium text-fg">@{p.account.username}</span>
             <Moment post={p} />
-            {p.author ? <span>by {p.author.username}</span> : null}
             {p.tags.map((t) => (
               <TagLink key={t} tag={t} href={paths.posts(tab, null, t)} />
             ))}
@@ -253,12 +248,12 @@ function PostRow({ post: p, tab, tag }: { post: Post; tab: Tab; tag: Tag }) {
             <span className="text-xs text-accent">{p.error}</span>
           ) : p.status === "queued" && p.retryAt > p.publishAt ? (
             <span className="text-xs text-warn">
-              Tried {counted(p.attempts, "time", "times")}, and tried again{" "}
+              Failed {counted(p.attempts, "time", "times")}, retrying{" "}
               {until(p.retryAt)}: {p.error}
             </span>
           ) : p.problems.length ? (
             <span className="text-xs text-warn">
-              {p.status === "draft" ? "Before it can be queued: " : ""}
+              {p.status === "draft" ? "Can't be scheduled: " : ""}
               {p.problems[0]}
               {p.problems.length > 1
                 ? ` (and ${p.problems.length - 1} more)`
@@ -298,7 +293,7 @@ function Moment({ post: p }: { post: Post }) {
       return (
         <span>
           edited {when(p.updated)}
-          {p.publishAt ? `, meant for ${when(p.publishAt)}` : ""}
+          {p.publishAt ? `, scheduled for ${when(p.publishAt)}` : ""}
         </span>
       );
   }

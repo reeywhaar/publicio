@@ -41,7 +41,9 @@ describe("you", () => {
     getAuthMe.mockResolvedValue(me("ada@example.com"));
     mount(<You />);
     expect(await screen.findByText("ada@example.com")).toBeTruthy();
-    expect(screen.getByText("posts published or not")).toBeTruthy();
+    expect(
+      screen.getByText("Post published, post failed to publish"),
+    ).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
@@ -49,13 +51,13 @@ describe("you", () => {
     getAuthMe.mockResolvedValue(me("ada@example.com"));
     putAuthNotify.mockResolvedValue({ user: {} });
     mount(<You />);
-    const row = (await screen.findByText("posts published or not")).closest(
-      "li",
-    )!;
+    const row = (
+      await screen.findByText("Post published, post failed to publish")
+    ).closest("li")!;
     fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: "An account I connected needs connecting again",
+        name: "Account connection issues",
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -74,9 +76,9 @@ describe("you", () => {
       new ApiError(500, "internal", "Something went wrong here."),
     );
     mount(<You />);
-    const row = (await screen.findByText("posts published or not")).closest(
-      "li",
-    )!;
+    const row = (
+      await screen.findByText("Post published, post failed to publish")
+    ).closest("li")!;
     fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Something went wrong here.")).toBeTruthy();
@@ -86,7 +88,7 @@ describe("you", () => {
   it("asks about mail only once there is an email to send it to", async () => {
     getAuthMe.mockResolvedValue(me(""));
     mount(<You />);
-    expect(await screen.findByText(/None: a forgotten password/)).toBeTruthy();
+    expect(await screen.findByText(/Needed for password resets/)).toBeTruthy();
     expect(screen.queryByText("Mail me about")).toBeNull();
     expect(screen.getByRole("button", { name: "Add…" })).toBeTruthy();
   });

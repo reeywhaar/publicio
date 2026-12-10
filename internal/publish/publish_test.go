@@ -97,7 +97,7 @@ func (w *world) account() store.Account {
 	}
 	a, err := w.st.Connect(context.Background(), store.Account{
 		Platform: store.PlatformInstagram, ExternalID: standin.UserID, Username: standin.Username,
-		AccessToken: tok.AccessToken, TokenExpiresAt: tok.ExpiresAt, ConnectedBy: w.user.ID,
+		AccessToken: tok.AccessToken, TokenExpiresAt: tok.ExpiresAt, UserID: w.user.ID,
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -161,7 +161,7 @@ func TestAPostOfOnePictureIsPublishedFromItsPublicAddressAndItsAuthorTold(t *tes
 	if len(w.ig.FetchErrors) > 0 {
 		t.Fatalf("Instagram could not fetch %v", w.ig.FetchErrors)
 	}
-	if s := w.subjects(); len(s) != 1 || s[0] != "Published to @"+standin.Username {
+	if s := w.subjects(); len(s) != 1 || s[0] != "Post published on @"+standin.Username {
 		t.Fatalf("letters: %v", s)
 	}
 }
@@ -231,7 +231,7 @@ func TestInstagramBusyQueuesThePostAgainAndThenGivesUp(t *testing.T) {
 	if got := w.post(p.ID); got.Status != store.StatusFailed || got.Attempts != Attempts {
 		t.Fatalf("after the last attempt: %+v", got)
 	}
-	if s := w.subjects(); len(s) != 1 || !strings.HasPrefix(s[0], "Not published") {
+	if s := w.subjects(); len(s) != 1 || !strings.HasPrefix(s[0], "Post failed to publish") {
 		t.Fatalf("letters: %v", s)
 	}
 }
@@ -257,7 +257,7 @@ func TestARevokedTokenFailsThePostAndAsksForTheAccountToBeConnectedAgain(t *test
 	subjects := w.subjects()
 	reconnect := 0
 	for _, s := range subjects {
-		if strings.HasPrefix(s, "Connect @") {
+		if strings.HasPrefix(s, "Reconnect @") {
 			reconnect++
 		}
 	}
@@ -275,7 +275,7 @@ func TestAnAttemptCutShortAfterInstagramPublishedIsNotPublishedTwice(t *testing.
 
 	// As if the process had stopped after media_publish and before it said so.
 	ctx := context.Background()
-	if _, err := w.st.UpdatePost(ctx, p.ID, store.PostInput{}); err == nil {
+	if _, err := w.st.UpdatePost(ctx, w.user.ID, p.ID, store.PostInput{}); err == nil {
 		t.Fatal("a published post was rewritten")
 	}
 	again := w.queue(a, "Once", w.picture(1080, 1080))
@@ -308,7 +308,7 @@ func TestATokenAWeekOldIsTriedAndItsAccountKeptAsItIsNow(t *testing.T) {
 	ctx := context.Background()
 	// Renamed on Instagram since: the stand-in says the name it has now.
 	if _, err := w.st.Connect(ctx, store.Account{
-		Platform: a.Platform, ExternalID: a.ExternalID, Username: "old.name", AccessToken: a.AccessToken, ConnectedBy: w.user.ID,
+		Platform: a.Platform, ExternalID: a.ExternalID, Username: "old.name", AccessToken: a.AccessToken, UserID: w.user.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestATokenThatRunsOutIsMailedAboutAWeekAhead(t *testing.T) {
 	}
 	w.now = a.TokenExpiresAt.Add(-warnWithin + time.Hour)
 	w.p.KeepTokens(context.Background())
-	if s := w.subjects(); len(s) != 1 || s[0] != "Connect @"+standin.Username+" again" {
+	if s := w.subjects(); len(s) != 1 || s[0] != "Reconnect @"+standin.Username {
 		t.Fatalf("letters: %v", s)
 	}
 }
@@ -354,7 +354,7 @@ func TestATokenInstagramStoppedTakingIsMailedAboutOnceInAWhile(t *testing.T) {
 	w.now = w.now.Add(checkEvery)
 	w.p.KeepTokens(context.Background())
 	w.p.KeepTokens(context.Background())
-	if s := w.subjects(); len(s) != 1 || s[0] != "Connect @"+standin.Username+" again" {
+	if s := w.subjects(); len(s) != 1 || s[0] != "Reconnect @"+standin.Username {
 		t.Fatalf("letters: %v", s)
 	}
 	w.now = w.now.Add(warnEvery)

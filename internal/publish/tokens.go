@@ -84,10 +84,10 @@ func (p *Publisher) broken(ctx context.Context, a store.Account, why string) {
 
 // warn mails whoever connected an account to connect it again, at most every warnEvery.
 func (p *Publisher) warn(ctx context.Context, a store.Account, why string) {
-	if a.ConnectedBy == 0 || (!a.WarnedAt.IsZero() && p.store.Now().Sub(a.WarnedAt) < warnEvery) {
+	if a.UserID == 0 || (!a.WarnedAt.IsZero() && p.store.Now().Sub(a.WarnedAt) < warnEvery) {
 		return
 	}
-	u, err := p.store.User(ctx, a.ConnectedBy)
+	u, err := p.store.User(ctx, a.UserID)
 	if err != nil {
 		return
 	}

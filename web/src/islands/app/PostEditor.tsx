@@ -106,7 +106,7 @@ export function PostEditor({
           <p className="text-sm text-accent">
             {id !== null && post.isError
               ? messageOf(post.error)
-              : "What the post needs could not be read."}
+              : "Couldn't load the post."}
           </p>
         ) : (
           <DummyLines count={4} />
@@ -347,8 +347,8 @@ function Editor({
     if (
       !dirty.current ||
       (await confirm({
-        title: "Reload, and lose your changes?",
-        message: "What was changed here is not kept.",
+        title: "Reload and discard your changes?",
+        message: "Your unsaved changes will be lost.",
         confirm: "Reload",
         danger: true,
       }))
@@ -358,13 +358,13 @@ function Editor({
   };
   // What the header says of the post having been changed elsewhere since it was opened.
   const notice = gone ? (
-    "Deleted elsewhere."
+    "Deleted."
   ) : post && latest && latest.version !== post.version ? (
     <>
       {latest.status === "published"
-        ? "Published meanwhile."
+        ? "Published."
         : latest.status === "publishing"
-          ? "Being published now."
+          ? "Publishing now."
           : "Content changed."}{" "}
       <button
         type="button"
@@ -395,7 +395,7 @@ function Editor({
       !dirty.current ||
       (await confirm({
         title: "Leave without saving?",
-        message: "What was changed here is not kept.",
+        message: "Your unsaved changes will be lost.",
         confirm: "Leave",
         danger: true,
       }))
@@ -411,8 +411,8 @@ function Editor({
         title: "Delete this post?",
         message:
           post.status === "queued"
-            ? "It is taken out of the queue and is not published."
-            : "It is deleted from publicio.",
+            ? "It will be removed from the schedule and won't be published."
+            : "This can't be undone.",
         confirm: "Delete",
         danger: true,
       }))
@@ -552,9 +552,7 @@ function Editor({
                   value: k.id,
                   label: k.name,
                   disabled: !k.available,
-                  title: k.available
-                    ? undefined
-                    : "Not published from here yet",
+                  title: k.available ? undefined : "Not supported yet",
                 }))}
               />
             </Group>
@@ -633,7 +631,7 @@ function Editor({
           />
           Made with AI
           <span className="text-xs text-muted">
-            · labelled &ldquo;AI info&rdquo; on Instagram
+            · shows an &ldquo;AI info&rdquo; label on Instagram
           </span>
         </label>
 
@@ -667,12 +665,12 @@ function Editor({
         </Group>
         <p className="-mt-2 text-xs text-muted">
           {when === "draft"
-            ? "Kept here, and published only once it is queued."
+            ? "Not published until you schedule it."
             : when === "now"
-              ? "Published as soon as it is saved."
+              ? "Publishes right after you save."
               : atMoment && atMoment < Date.now() / 1000
-                ? "That time has passed: it is published as soon as it is saved."
-                : "Published at that time, in this browser's time zone."}
+                ? "That time has passed. It will publish right after you save."
+                : "In your time zone."}
         </p>
 
         <Field label="Tags" hint={tagsHint}>
@@ -704,7 +702,7 @@ function Editor({
               className="flex flex-wrap items-center gap-3 rounded-md bg-fill p-3 text-sm"
             >
               <span className="text-accent">
-                Not saved: the post was changed elsewhere since you opened it.
+                Not saved: someone else changed this post after you opened it.
               </span>
               <Button
                 variant="danger"
@@ -738,8 +736,8 @@ function Editor({
 const collaboratorsHint = (
   <>
     <p>
-      Up to three Instagram usernames, separated by commas. Each is invited to
-      share the post on their own profile, and does once they accept.
+      Up to 3 Instagram usernames, separated by commas. Each gets an invite to
+      show the post on their profile too.
     </p>
   </>
 );
@@ -747,13 +745,10 @@ const collaboratorsHint = (
 const locationHint = (
   <>
     <p>
-      Instagram takes a place as its Facebook Page. Paste the Page&apos;s
-      address, or its ID, from the Page&apos;s About, under Page transparency.
+      The place&apos;s Facebook Page ID, or a Page link that contains it. The ID
+      is in the Page&apos;s About section, under Page transparency.
     </p>
-    <p>
-      An address with only the Page&apos;s name in it is not enough: Check says
-      whether Instagram takes it.
-    </p>
+    <p>Use Check to see if Instagram accepts it.</p>
   </>
 );
 
@@ -761,8 +756,8 @@ const tagsHint = (
   <>
     <p>Separated by commas.</p>
     <p>
-      Posts that belong together share a tag, as one to Instagram and its twin
-      elsewhere. Pressing a tag in the list shows every post that has it.
+      Give related posts the same tag, like the Instagram and X versions of one
+      post. Click a tag in the list to see all its posts.
     </p>
     <p>Kept here, and not published. A published post&apos;s can be changed.</p>
   </>
@@ -879,16 +874,18 @@ function Pictures({
       hint={
         <>
           <p>
-            JPEG, PNG, WebP or GIF. Each is kept as a JPEG at most 1440 pixels
-            wide, turned the way the camera held it, without where it was taken.
+            JPEG, PNG, WebP or GIF. Saved as JPEG, up to 1440 px wide, with
+            location data removed.
           </p>
           <p>
-            Two or more are a carousel. Every picture is published in the
-            cover&apos;s shape, cropped about its middle to within 4:5 upright
-            and 1.91:1 across, which is what Instagram takes. What is uploaded
-            is kept as it is.
+            Two or more pictures make a carousel. All pictures are cropped from
+            the center to the first one&apos;s shape, between 4:5 and 1.91:1, as
+            Instagram requires. Your uploads aren&apos;t changed.
           </p>
-          <p>A description is read out to people who cannot see the picture.</p>
+          <p>
+            Descriptions are read aloud to people who can&apos;t see the
+            picture.
+          </p>
         </>
       }
     >
@@ -1118,8 +1115,8 @@ function PeopleDialog({
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-muted">
           {people.length >= max
-            ? `Instagram takes ${max} on a picture.`
-            : "Press where somebody is."}
+            ? `Instagram allows up to ${max} tags per picture.`
+            : "Click on a person to tag them."}
         </p>
         <button
           type="button"
@@ -1316,9 +1313,9 @@ function PostView({
               onClick={async () => {
                 if (
                   await confirm({
-                    title: "Delete it from publicio?",
+                    title: "Delete from publicio?",
                     message:
-                      "It stays on Instagram; only publicio forgets it. Delete it on Instagram itself to take it down.",
+                      "The post stays on Instagram. To remove it there, delete it in Instagram.",
                     confirm: "Delete from publicio",
                     danger: true,
                   })
@@ -1339,7 +1336,6 @@ function PostView({
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-muted">
           @{post.account.username}
-          {post.author ? `, by ${post.author.username}` : ""}
           {post.permalink ? (
             <>
               {" · "}

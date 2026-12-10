@@ -242,12 +242,12 @@ describe("the post editor", () => {
         {
           name: "Rules",
           ok: true,
-          said: "Nothing Instagram is known to refuse.",
+          said: "No problems found.",
         },
         {
           name: "Instagram",
           ok: true,
-          said: "Instagram took the post as it is: 1 picture.",
+          said: "Instagram accepted the post: 1 picture. Nothing was published.",
         },
       ],
     });
@@ -267,7 +267,9 @@ describe("the post editor", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Check" }));
     expect(
-      await screen.findByText("Instagram took the post as it is: 1 picture."),
+      await screen.findByText(
+        "Instagram accepted the post: 1 picture. Nothing was published.",
+      ),
     ).toBeTruthy();
     expect(postPostsCheck).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -29,25 +29,16 @@ import { leaveFor } from "@app/leave";
 const PASSWORD_MIN = 8;
 
 const notices: { key: keyof Notify; label: string }[] = [
-  { key: "published", label: "A post of mine is published" },
-  { key: "failed", label: "A post of mine is not published" },
-  { key: "tokens", label: "An account I connected needs connecting again" },
+  { key: "published", label: "Post published" },
+  { key: "failed", label: "Post failed to publish" },
+  { key: "tokens", label: "Account connection issues" },
 ];
 
-/** What is mailed, in a few words: "posts published or not, and accounts to connect again". */
+/** The notices that are on, as the row shows them: "Post published, post failed to publish". */
 function mailedAbout(n: Notify): string {
-  const posts =
-    n.published && n.failed
-      ? "posts published or not"
-      : n.published
-        ? "posts published"
-        : n.failed
-          ? "posts not published"
-          : "";
-  const parts = [posts, n.tokens ? "accounts to connect again" : ""].filter(
-    Boolean,
-  );
-  return parts.length ? parts.join(", and ") : "nothing";
+  const on = notices.filter((x) => n[x.key]).map((x) => x.label);
+  if (!on.length) return "Nothing";
+  return on.map((l, i) => (i ? l.toLowerCase() : l)).join(", ");
 }
 
 /**
@@ -90,7 +81,7 @@ export function You() {
             value={
               user?.email || (
                 <span className="text-muted">
-                  None: a forgotten password cannot be mailed
+                  Not set. Needed for password resets.
                 </span>
               )
             }
@@ -110,7 +101,7 @@ export function You() {
                         await confirm({
                           title: "Remove your email?",
                           message:
-                            "Nothing is mailed to you from then on, and a forgotten password cannot be.",
+                            "You won't get password resets or notifications.",
                           confirm: "Remove",
                           danger: true,
                         })
@@ -135,7 +126,15 @@ export function You() {
         ) : null}
         <Row
           label="Password"
-          value={<span className="text-muted">Set</span>}
+          value={
+            <span
+              role="img"
+              aria-label="Hidden"
+              className="tracking-widest text-muted"
+            >
+              ••••••••••
+            </span>
+          }
           actions={<Button onClick={() => setOpen("password")}>Change…</Button>}
         />
       </ul>
@@ -284,9 +283,9 @@ export function Sessions() {
     <Panel title="Sessions" state={sessions} dummy={<DummyRows count={2} />}>
       <div className="flex flex-col gap-3">
         <p className="max-w-3xl text-sm text-muted">
-          A browser stays signed in for thirty days from its last visit. These
-          are the ones signed in as you, and where each was last used from.
-          Changing your password signs out all but this one.
+          Session duration is 30 days. The list shows the current session and
+          where the others were used from. Changing your password signs out
+          other sessions.
         </p>
         <ul
           aria-label="Sessions"
@@ -374,7 +373,7 @@ function SessionRow({ session: s }: { session: SessionInfo }) {
                 ? "Sign this browser out?"
                 : `Sign out ${device}?`,
               message: s.current
-                ? "This is the browser you are using: signing it out takes you to the sign-in."
+                ? "This is the browser you're using. You'll be taken to the sign-in page."
                 : `${device}, last used from ${s.ip || "an address not known"}, is signed out.`,
               confirm: "Sign out",
               danger: !s.current,
@@ -429,7 +428,7 @@ function PasswordDialog({
       return;
     }
     if (password !== again) {
-      setError("The two new passwords are not the same.");
+      setError("Passwords don't match.");
       return;
     }
     setError("");

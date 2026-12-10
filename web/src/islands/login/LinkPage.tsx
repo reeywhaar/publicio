@@ -41,15 +41,15 @@ export function LinkPage({ token }: { token: string }) {
     return (
       <Shell title={<Wordmark />}>
         <p className="text-sm text-muted">
-          That link has been used, replaced or has expired. Ask somebody who
-          signs in here for a new one; or, on the server, run{" "}
+          This link is no longer valid. Ask another user for a new one, or run
+          this on the server:{" "}
           <code className="font-mono text-xs text-fg">
             docker exec publicio publicio user invite
           </code>
           .
         </p>
         <a href="/login" className="text-sm underline">
-          Go to the sign-in
+          Sign in
         </a>
       </Shell>
     );
@@ -73,7 +73,7 @@ export function LinkPage({ token }: { token: string }) {
       return;
     }
     if (password !== again) {
-      setError("The two passwords are not the same.");
+      setError("Passwords don't match.");
       return;
     }
     setBusy(true);
@@ -95,8 +95,8 @@ export function LinkPage({ token }: { token: string }) {
     <Shell title={invited ? "Welcome to publicio" : "Set a new password"}>
       <p className="text-sm text-muted">
         {invited
-          ? "Choose the username and password you sign in with."
-          : "Choose a new password. Every browser signed in as you is signed out."}
+          ? "Choose a username and password."
+          : "Choose a new password. You'll be signed out everywhere else."}
       </p>
       <form className="flex flex-col gap-3" onSubmit={submit}>
         {invited ? (

@@ -65,8 +65,7 @@ export function Login() {
     <Shell title={<Wordmark />}>
       {forgot ? (
         <p className="text-sm text-muted">
-          The address you added to your account. A link to set a new password
-          goes to it, if it is one.
+          Enter your account&apos;s email to get a password reset link.
         </p>
       ) : null}
       <form className="flex flex-col gap-3" onSubmit={submit}>
@@ -113,8 +112,8 @@ export function Login() {
         {error ? <p className="text-sm text-accent">{error}</p> : null}
         {sent ? (
           <p className="text-sm text-good">
-            If that address is on an account here, a link is on its way. It
-            works for a day.
+            If that email belongs to an account, a reset link is on its way. It
+            works for 24 hours.
           </p>
         ) : null}
         <Button
@@ -137,7 +136,7 @@ export function Login() {
           className="self-start"
           onClick={() => switchTo(!forgot)}
         >
-          {forgot ? "Back to signing in" : "Forgot your password?"}
+          {forgot ? "Back to sign in" : "Forgot your password?"}
         </Button>
       ) : null}
     </Shell>

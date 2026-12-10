@@ -28,13 +28,13 @@ describe("posts", () => {
     );
     mount(<Posts tab="failed" open={null} tag={null} />);
     expect(await screen.findByText("2")).toBeTruthy();
-    expect(screen.queryByText("Nothing has failed.")).toBeNull();
+    expect(screen.queryByText("No failed posts.")).toBeNull();
   });
 
   it("says a tab is empty once its answer says so", async () => {
     getPosts.mockResolvedValue(empty);
     mount(<Posts tab="failed" open={null} tag={null} />);
-    expect(await screen.findByText("Nothing has failed.")).toBeTruthy();
+    expect(await screen.findByText("No failed posts.")).toBeTruthy();
     await waitFor(() =>
       expect(getPosts).toHaveBeenCalledWith(
         expect.objectContaining({ status: "failed" }),

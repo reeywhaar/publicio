@@ -101,10 +101,9 @@ export function EmailDialog({
         {waiting ? (
           <>
             <p className="text-sm text-muted">
-              A code is on its way to {email.trim()}. The address is not yours
-              here until the code comes back; it works for fifteen minutes.
+              A code was sent to {email.trim()}. It expires in 15 minutes.
             </p>
-            <Field label="The code from the mail">
+            <Field label="Code">
               <TextField
                 data-autofocus
                 className="w-full"
@@ -116,8 +115,8 @@ export function EmailDialog({
           </>
         ) : (
           <Field
-            label={current ? "A different address" : "Your address"}
-            hint="Where a link goes when you forget your password, and what you choose to be told below."
+            label={current ? "New email" : "Email"}
+            hint="Used for password resets and notifications."
           >
             <TextField
               type="email"

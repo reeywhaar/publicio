@@ -21,15 +21,13 @@ describe("adding an email", () => {
     postAuthEmailConfirm.mockResolvedValue({ user: {} });
     const onClose = vi.fn();
     mount(<EmailDialog open current="" onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText("Your address"), {
+    fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: " ada@example.com " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send a code" }));
-    expect(
-      await screen.findByText(/on its way to ada@example.com/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/sent to ada@example.com/)).toBeTruthy();
     expect(postAuthEmail).toHaveBeenCalledWith({ email: "ada@example.com" });
-    fireEvent.change(screen.getByLabelText("The code from the mail"), {
+    fireEvent.change(screen.getByLabelText("Code"), {
       target: { value: "abcd efgh" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
@@ -44,11 +42,11 @@ describe("adding an email", () => {
     );
     const onClose = vi.fn();
     mount(<EmailDialog open current="ada@example.com" onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText("A different address"), {
+    fireEvent.change(screen.getByLabelText("New email"), {
       target: { value: "ada@new.example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send a code" }));
-    fireEvent.change(await screen.findByLabelText("The code from the mail"), {
+    fireEvent.change(await screen.findByLabelText("Code"), {
       target: { value: "nope" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));

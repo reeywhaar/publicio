@@ -25,11 +25,14 @@ changed.
 
 `publicio user invite` makes another from a shell on the server.
 
-## Everybody does everything
+## Each user has their own accounts and posts
 
-There are no roles. Every user sees and changes every account and every post, adds and removes
-users, and sets up the relay: publicio is one team's, publishing to that team's accounts. A post
-remembers who wrote it, and an account who connected it, for whom to mail.
+Each user connects their own Instagram accounts and sees only those, and only the posts to them.
+Two users can connect the same Instagram account; each gets their own connection. API tokens and
+agent access act as their user and see the same. Deleting a user deletes their accounts and posts
+in publicio; what is already on Instagram stays there.
+
+There are no roles: any user can invite and remove users and set up the mail relay.
 
 ## Somebody new chooses their username from an invitation, passed on by hand
 

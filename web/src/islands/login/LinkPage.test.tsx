@@ -68,6 +68,6 @@ describe("a link", () => {
   it("that works no longer says so", async () => {
     postAuthLinkCheck.mockRejectedValue(new Error("gone"));
     render(<LinkPage token="t0ken" />);
-    expect(await screen.findByText(/has been used, replaced/)).toBeTruthy();
+    expect(await screen.findByText(/no longer valid/)).toBeTruthy();
   });
 });
