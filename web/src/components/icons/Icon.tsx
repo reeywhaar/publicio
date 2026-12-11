@@ -245,10 +245,19 @@ export const SunIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
-/** A screen: whatever the system says, as the scheme. */
-export const MonitorIcon = (p: SVGProps<SVGSVGElement>) => (
+/**
+ * Yin and yang: light and dark both, as the system says, for the scheme. The dots are what make
+ * it read as one rather than as a half-filled circle; at 14px they still show.
+ */
+export const YinYangIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
-    <rect x="3" y="4" width="18" height="12.5" rx="2" />
-    <path d="M8.5 20.5h7M12 16.5v4" />
+    <circle cx="12" cy="12" r="9" />
+    <path
+      d="M12 3a9 9 0 0 1 0 18a4.5 4.5 0 0 1 0-9a4.5 4.5 0 0 0 0-9ZM13.6 16.5a1.6 1.6 0 1 0-3.2 0a1.6 1.6 0 1 0 3.2 0Z"
+      fill="currentColor"
+      fillRule="evenodd"
+      stroke="none"
+    />
+    <circle cx="12" cy="7.5" r="1.6" fill="currentColor" stroke="none" />
   </Icon>
 );

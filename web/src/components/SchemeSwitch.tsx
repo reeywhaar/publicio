@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-import { MonitorIcon, MoonIcon, SunIcon } from "@app/components/icons/Icon";
+import { YinYangIcon, MoonIcon, SunIcon } from "@app/components/icons/Icon";
 import { readScheme, setScheme, type Scheme } from "@app/scheme";
 
 const options: { value: Scheme; label: string; icon: typeof SunIcon }[] = [
-  { value: "system", label: "System", icon: MonitorIcon },
+  { value: "system", label: "System", icon: YinYangIcon },
   { value: "light", label: "Light", icon: SunIcon },
   { value: "dark", label: "Dark", icon: MoonIcon },
 ];
