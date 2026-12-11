@@ -83,10 +83,11 @@ minutes later, so no log on the way keeps a working credential, and with `hide=1
 told this server's address. Only publicio's own requests go through it: the browser still signs in
 at facebook.com directly, and Instagram still fetches pictures from `PUBLICIO_PUBLIC_URL`.
 
-## Instagram fetches the pictures from publicio
+## Instagram fetches the pictures and videos from publicio
 
 The API takes a picture's address, never its bytes: Instagram fetches it while it makes the post.
-So every picture is served at `/media/<id>.jpg` to anybody, without signing in. The id is 32
+So every picture is served at `/media/<id>.jpg` to anybody, without signing in, and every video at
+`/media/<id>.mp4` or `.mov`, in ranges for whoever asks for part of it. The id is 32
 random bytes, which nobody guesses, and is never listed anywhere a stranger can read; a picture
 is as private as its address, and once its post is published it is public on Instagram anyway.
 Pictures no post has are deleted a day after they were uploaded.
@@ -105,10 +106,19 @@ in the file survives, which drops where a photo was taken along with the camera 
 The original is not kept: what is published is what publicio holds, and one copy is what a
 backup carries.
 
+## A video is kept as it came
+
+publicio has no encoder. A video is taken as MP4 or MOV, up to 300 MB, and kept byte for byte;
+only its size, length and how it is turned are read from it, to say before it is due what
+Instagram would refuse. So export it the way Instagram takes it: H.264 or HEVC with AAC sound, at
+most 1920 pixels wide, 30 frames a second or so; 1080×1920 for a story or a reel. A video in
+another codec uploads and is refused by Instagram when it is published, or by Check.
+
 ## What Instagram would refuse is refused on queuing
 
 Instagram takes a caption of up to 2,200 characters, with up to 30 hashtags and 20 mentions, and
-up to 20 pictures in a carousel. A post queued
+up to 20 pictures in a carousel. A story's video is 3 to 60 seconds and up to 100 MB; a reel's,
+3 seconds to 15 minutes and up to 300 MB. A post queued
 that breaks any of these is refused there and then, `422 not_publishable`, with each reason,
 rather than failing at its time with nobody watching. A draft is kept whatever it holds, and says
 what stands in the way.
@@ -116,11 +126,24 @@ what stands in the way.
 The rules are `internal/instagram/rules.go`, and the interface counts the caption the same way as
 it is typed. Instagram has the last word, and a post it refuses anyway fails with its words.
 
-## A post is a single picture or a carousel; stories and reels are named, not published
+## A post, a story or a reel
+
+A post's kind is chosen when it is made, from **New**, and doesn't change: what it holds is made
+for its kind, and a write that changes the kind is refused. To make a story of a post, make a new
+story.
 
 A post with one picture is a single-image post; with two or more, a carousel, captioned as a
 whole, each picture with its own description. The first is the cover, and the order is changed in
-the editor by dragging a picture by its handle.
+the editor by dragging a picture by its handle. A post has pictures only: a video goes out as a
+reel.
+
+A story is one picture or one video. It has nothing written: no caption, collaborators, location
+or AI label, which Instagram's API does not take on one. People can be tagged on a story's
+picture. Its picture goes out as it is, uncut, from 1:10 to 10:1; Instagram fits it to the screen.
+
+A reel is one video, with a caption, collaborators, a location and the AI label, and is shown in
+the feed as well as under Reels. Its cover is the frame Instagram picks. Pictures in a reel and
+the description of a video are not things Instagram's API takes.
 
 ## People, collaborators, a location and the AI label
 
@@ -150,7 +173,8 @@ every picture cut to shape, with its description and the people on it, and the p
 caption, location, collaborators and label. It waits for Instagram to say it took them, up to a
 minute, and leaves them unpublished, to be forgotten in a day. A location id that is no place's,
 or a username that is no account's, is refused there rather than when the post is due. Each check
-counts towards the 400 containers an account may make a day.
+counts towards the 400 containers an account may make a day. A video takes Instagram longer, and
+its check waits up to three minutes.
 
 ## A picture of any shape is cropped about its middle, not refused
 
@@ -160,10 +184,6 @@ post is published in the cover's shape, brought within that range, cut about its
 phone screenshot goes out as 4:5; a carousel whose cover is square goes out square throughout. The
 cut is made when the post is published and kept beside the picture, which stays as it was
 uploaded, so changing the cover changes the cut. The editor says how each picture will be cut.
-
-Stories and reels are listed as kinds, so the API and the interface already have a place for
-them, and are refused until they are done: a reel is a video, which needs uploading through
-Instagram's resumable upload rather than an address, and a story has no caption.
 
 ## A token is tried every week, and its user mailed when it stops working
 

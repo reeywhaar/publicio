@@ -40,10 +40,22 @@ import { DummyLines } from "@app/components/Dummy";
 import { Field, Group } from "@app/components/Field";
 import { GripIcon, CrossIcon, ExternalIcon } from "@app/components/icons/Icon";
 import { Segmented } from "@app/components/Segmented";
+import { Thumb } from "@app/components/Thumb";
 import { Select } from "@app/components/Select";
 import { fieldLook, TextField } from "@app/components/TextField";
-import { fromLocalInput, toLocalInput, when as whenWords } from "@app/format";
-import { paths, type Open, type Tab, type Tag } from "@app/islands/app/route";
+import {
+  fromLocalInput,
+  playTime,
+  toLocalInput,
+  when as whenWords,
+} from "@app/format";
+import {
+  newKind,
+  paths,
+  type Open,
+  type Tab,
+  type Tag,
+} from "@app/islands/app/route";
 import { TagLink } from "@app/islands/app/TagLink";
 import { counts, cropTo, fromCut, ratio, shape, toCut } from "@app/rules";
 import { tagsOf, tagsText, usernamesOf } from "@app/tags";
@@ -67,7 +79,7 @@ export function PostEditor({
   onClose: () => void;
   onSaved: (post: Post) => void;
 }) {
-  const id = open !== null && open !== "new" ? open : null;
+  const id = open !== null && !newKind(open) ? open : null;
   // Read again while it is open, and on coming back to the window: an agent or another tab may
   // change it meanwhile, which the header says.
   const post = useQuery({
@@ -130,8 +142,9 @@ export function PostEditor({
   }
   return (
     <Editor
-      key={opened ? `${opened.id}-${opened.version}` : "new"}
+      key={opened ? `${opened.id}-${opened.version}` : open}
       post={opened}
+      kind={opened?.kind ?? newKind(open) ?? "post"}
       latest={latest}
       gone={gone}
       onReload={() => setBase(latest)}
@@ -151,6 +164,8 @@ type When = "draft" | "now" | "later";
 type Pic = {
   key: string;
   media?: Media;
+  /** Whether it is a video, known from the file before it is uploaded. */
+  video: boolean;
   alt: string;
   people: UserTag[];
   preview?: string;
@@ -170,6 +185,7 @@ function soon(): number {
 
 function Editor({
   post,
+  kind,
   latest,
   gone,
   onReload,
@@ -181,6 +197,8 @@ function Editor({
 }: {
   /** The post as it was opened. */
   post: Post | undefined;
+  /** What kind of post it is: chosen when it is made, and its for good. */
+  kind: string;
   /** The post as it is now, which may have been changed elsewhere since. */
   latest: Post | undefined;
   /** Whether it was deleted elsewhere since. */
@@ -197,7 +215,6 @@ function Editor({
   const confirm = useConfirm();
   const usable = accounts.find((a) => a.state === "connected") ?? accounts[0];
   const [account, setAccount] = useState(post?.account.id ?? usable?.id ?? 0);
-  const [kind, setKind] = useState(post?.kind ?? "post");
   const [caption, setCaption] = useState(post?.caption ?? "");
   const [collaborators, setCollaborators] = useState(
     post?.collaborators.join(", ") ?? "",
@@ -212,6 +229,7 @@ function Editor({
       post?.media.map((m) => ({
         key: nextKey(),
         media: m,
+        video: m.kind === "video",
         alt: m.alt,
         people: m.people,
       })) ?? [],
@@ -260,7 +278,14 @@ function Editor({
       previews.current.push(preview);
       return {
         file: f,
-        pic: { key: nextKey(), alt: "", people: [], preview, name: f.name },
+        pic: {
+          key: nextKey(),
+          video: f.type.startsWith("video/"),
+          alt: "",
+          people: [],
+          preview,
+          name: f.name,
+        },
       };
     });
     setPics((list) => [...list, ...added.map((a) => a.pic)]);
@@ -291,19 +316,37 @@ function Editor({
     });
   };
 
+  // What the kind takes, and so what is shown. Only what is shown is saved: a story made by an
+  // agent with a caption loses it here, as the editor shows no caption to clear.
+  const takes = {
+    caption: !limits || limits.caption > 0,
+    alt: !limits || limits.altText > 0,
+    people: !limits || limits.userTags > 0,
+    collaborators: !limits || limits.collaborators > 0,
+    location: !limits || limits.location,
+    ai: !limits || limits.aiLabel,
+  };
   const input = (): PostInput => ({
     account,
     kind,
-    caption,
+    caption: takes.caption ? caption : "",
     status: when === "draft" ? "draft" : "queued",
     publishAt: when === "later" ? (fromLocalInput(at) ?? 0) : 0,
     media: pics.flatMap((p) =>
-      p.media ? [{ id: p.media.id, alt: p.alt.trim(), people: p.people }] : [],
+      p.media
+        ? [
+            {
+              id: p.media.id,
+              alt: takes.alt && !p.video ? p.alt.trim() : "",
+              people: takes.people && !p.video ? p.people : [],
+            },
+          ]
+        : [],
     ),
     tags: tagsOf(tags),
-    collaborators: usernamesOf(collaborators),
-    location: location.trim(),
-    aiGenerated: ai,
+    collaborators: takes.collaborators ? usernamesOf(collaborators) : [],
+    location: takes.location ? location.trim() : "",
+    aiGenerated: takes.ai && ai,
   });
 
   // Saved over what it was opened as; forced, over whatever it has become since.
@@ -430,6 +473,7 @@ function Editor({
     save.mutate(false);
   };
 
+  const named = kindNames[kind] ?? "Post";
   const atMoment = fromLocalInput(at);
   // One word for a time: the time is in the field above, and a label carrying it changed width,
   // and moved the buttons beside it, as the day did.
@@ -447,7 +491,7 @@ function Editor({
       open
       onClose={leave}
       wide
-      title={post ? (post.status === "draft" ? "Draft" : "Post") : "New post"}
+      title={post ? named : `New ${named.toLowerCase()}`}
       aside={post ? <PostAside post={post} notice={notice} /> : undefined}
       footer={
         <>
@@ -505,10 +549,10 @@ function Editor({
           e.preventDefault();
           depth.current = 0;
           setDragging(false);
-          void add(picturesOf(e.dataTransfer.files));
+          void add(mediaOf(e.dataTransfer.files, limits));
         }}
         onPaste={(e) => {
-          const files = picturesOf(e.clipboardData.files);
+          const files = mediaOf(e.clipboardData.files, limits);
           if (!files.length || pastesText(e.target, e.clipboardData, files)) {
             return;
           }
@@ -522,43 +566,23 @@ function Editor({
           </p>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Account">
-            <Select
-              className="w-full"
-              value={account}
-              onChange={(e) => {
-                touch();
-                setAccount(Number(e.target.value));
-              }}
-            >
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  @{a.username}
-                  {a.state === "connected" ? "" : " (needs connecting again)"}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {platform ? (
-            <Group label="Kind">
-              <Segmented
-                label="Kind"
-                value={kind}
-                onChange={(k) => {
-                  touch();
-                  setKind(k);
-                }}
-                options={platform.kinds.map((k) => ({
-                  value: k.id,
-                  label: k.name,
-                  disabled: !k.available,
-                  title: k.available ? undefined : "Not supported yet",
-                }))}
-              />
-            </Group>
-          ) : null}
-        </div>
+        <Field label="Account">
+          <Select
+            className="w-full"
+            value={account}
+            onChange={(e) => {
+              touch();
+              setAccount(Number(e.target.value));
+            }}
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                @{a.username}
+                {a.state === "connected" ? "" : " (needs connecting again)"}
+              </option>
+            ))}
+          </Select>
+        </Field>
 
         <Pictures
           pics={pics}
@@ -584,57 +608,71 @@ function Editor({
           }}
         />
 
-        <Field label="Caption">
-          <textarea
-            rows={6}
-            className={`${fieldLook} w-full py-2`}
-            placeholder="Caption"
-            value={caption}
-            onChange={(e) => {
-              touch();
-              setCaption(e.target.value);
-            }}
-          />
-        </Field>
-        {limits ? <CaptionCounts caption={caption} limits={limits} /> : null}
+        {takes.caption ? (
+          <>
+            <Field label="Caption">
+              <textarea
+                rows={6}
+                className={`${fieldLook} w-full py-2`}
+                placeholder="Caption"
+                value={caption}
+                onChange={(e) => {
+                  touch();
+                  setCaption(e.target.value);
+                }}
+              />
+            </Field>
+            {limits ? (
+              <CaptionCounts caption={caption} limits={limits} />
+            ) : null}
+          </>
+        ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Collaborators" hint={collaboratorsHint}>
-            <TextField
-              className="w-full"
-              value={collaborators}
+        {takes.collaborators || takes.location ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {takes.collaborators ? (
+              <Field label="Collaborators" hint={collaboratorsHint}>
+                <TextField
+                  className="w-full"
+                  value={collaborators}
+                  onChange={(e) => {
+                    touch();
+                    setCollaborators(e.target.value);
+                  }}
+                />
+              </Field>
+            ) : null}
+            {takes.location ? (
+              <Field label="Location" hint={locationHint}>
+                <TextField
+                  className="w-full"
+                  value={location}
+                  onChange={(e) => {
+                    touch();
+                    setLocation(e.target.value);
+                  }}
+                />
+              </Field>
+            ) : null}
+          </div>
+        ) : null}
+        {takes.ai ? (
+          <label className="-mt-1 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-brand"
+              checked={ai}
               onChange={(e) => {
                 touch();
-                setCollaborators(e.target.value);
+                setAI(e.target.checked);
               }}
             />
-          </Field>
-          <Field label="Location" hint={locationHint}>
-            <TextField
-              className="w-full"
-              value={location}
-              onChange={(e) => {
-                touch();
-                setLocation(e.target.value);
-              }}
-            />
-          </Field>
-        </div>
-        <label className="-mt-1 flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-brand"
-            checked={ai}
-            onChange={(e) => {
-              touch();
-              setAI(e.target.checked);
-            }}
-          />
-          Made with AI
-          <span className="text-xs text-muted">
-            · shows an &ldquo;AI info&rdquo; label on Instagram
-          </span>
-        </label>
+            Made with AI
+            <span className="text-xs text-muted">
+              · shows an &ldquo;AI info&rdquo; label on Instagram
+            </span>
+          </label>
+        ) : null}
 
         <Group label="When">
           <div className="flex flex-wrap items-start gap-2">
@@ -800,7 +838,7 @@ function StatusBadge({ post }: { post: Post }) {
 
 /**
  * The pictures, in the order they are published: the first is a post's, or a carousel's cover,
- * whose shape Instagram crops the rest to.
+ * whose shape Instagram crops the rest to. A story's picture or video, or a reel's video, is one.
  */
 function Pictures({
   pics,
@@ -826,6 +864,14 @@ function Pictures({
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const max = limits?.mediaMax ?? 20;
+  const images = limits?.images ?? true;
+  const videos = limits?.videos ?? false;
+  const takesAlt = !limits || limits.altText > 0;
+  const takesPeople = !limits || limits.userTags > 0;
+  // What it is called, by what the kind takes: pictures for a post, one of either for a story, a
+  // video for a reel.
+  const one =
+    images && videos ? "picture or video" : videos ? "video" : "picture";
   // The picture people are being tagged on.
   const [tagging, setTagging] = useState<string | null>(null);
   const tagged = pics.find((p) => p.key === tagging && p.media);
@@ -834,31 +880,38 @@ function Pictures({
   const cut =
     limits && cover ? shape(limits, cover.width, cover.height) : Number.NaN;
 
-  // The picture held by its handle, which follows the pointer up and down the list.
+  // The picture held by its handle. It stays where it is, faded, while a line shows the gap it
+  // would be dropped into, and moves there when it is let go: nothing moves under the pointer.
   const [held, setHeld] = useState<string | null>(null);
+  // The gap it would go into: before the row at that place, or after the last at the length.
+  const [gap, setGap] = useState<number | null>(null);
   const rows = useRef(new Map<string, HTMLDivElement>());
   const handles = useRef(new Map<string, HTMLButtonElement>());
   // What the window's listeners read, rather than what they closed over when the drag began.
-  const latest = useRef({ pics, onMove });
-  latest.current = { pics, onMove };
+  const latest = useRef({ pics, onMove, gap });
+  latest.current = { pics, onMove, gap };
   useEffect(() => {
     if (!held) return;
-    // On the window rather than captured by the handle: the row is moved in the page as the drag
-    // goes, and a moved element loses its capture.
+    const from = () => latest.current.pics.findIndex((p) => p.key === held);
+    // The gap is after every row whose middle the pointer is below. One either side of the held
+    // row is where it is already, and no gap at all.
     const follow = (e: PointerEvent) => {
-      const now = latest.current;
-      const from = now.pics.findIndex((p) => p.key === held);
-      if (from < 0) return;
-      // Its place is after every other row whose middle the pointer is below.
-      let to = 0;
-      for (const p of now.pics) {
-        if (p.key === held) continue;
+      const at = from();
+      if (at < 0) return;
+      let g = 0;
+      for (const p of latest.current.pics) {
         const r = rows.current.get(p.key)?.getBoundingClientRect();
-        if (r && e.clientY > r.top + r.height / 2) to++;
+        if (r && e.clientY > r.top + r.height / 2) g++;
       }
-      if (to !== from) now.onMove(from, to);
+      setGap(g === at || g === at + 1 ? null : g);
     };
-    const drop = () => setHeld(null);
+    const drop = () => {
+      const at = from();
+      const g = latest.current.gap;
+      if (at >= 0 && g !== null) latest.current.onMove(at, g > at ? g - 1 : g);
+      setHeld(null);
+      setGap(null);
+    };
     window.addEventListener("pointermove", follow);
     window.addEventListener("pointerup", drop);
     window.addEventListener("pointercancel", drop);
@@ -870,32 +923,64 @@ function Pictures({
   }, [held]);
   return (
     <Group
-      label={`Pictures${pics.length ? ` · ${pics.length} of ${max}` : ""}`}
+      label={
+        max > 1
+          ? `Pictures${pics.length ? ` · ${pics.length} of ${max}` : ""}`
+          : one[0]!.toUpperCase() + one.slice(1)
+      }
       hint={
-        <>
-          <p>
-            JPEG, PNG, WebP or GIF. Saved as JPEG, up to 1440 px wide, with
-            location data removed.
-          </p>
-          <p>
-            Two or more pictures make a carousel. All pictures are cropped from
-            the center to the first one&apos;s shape, between 4:5 and 1.91:1, as
-            Instagram requires. Your uploads aren&apos;t changed.
-          </p>
-          <p>
-            Descriptions are read aloud to people who can&apos;t see the
-            picture.
-          </p>
-        </>
+        max > 1 ? (
+          <>
+            <p>
+              JPEG, PNG, WebP or GIF. Saved as JPEG, up to 1440 px wide, with
+              location data removed.
+            </p>
+            <p>
+              Two or more pictures make a carousel. All pictures are cropped
+              from the center to the first one&apos;s shape, between 4:5 and
+              1.91:1, as Instagram requires. Your uploads aren&apos;t changed.
+            </p>
+            <p>
+              Descriptions are read aloud to people who can&apos;t see the
+              picture.
+            </p>
+          </>
+        ) : (
+          <>
+            {images ? (
+              <p>
+                A picture: JPEG, PNG, WebP or GIF, saved as JPEG up to 1440 px
+                wide. It&apos;s published uncut.
+              </p>
+            ) : null}
+            {limits && videos ? (
+              <p>
+                {images ? "A video" : "MP4 or MOV"}
+                {images ? ": MP4 or MOV" : ""},{" "}
+                {lengths(limits.durationMin, limits.durationMax)}, up to{" "}
+                {Math.round(limits.videoBytesMax / 2 ** 20)} MB.
+              </p>
+            ) : null}
+            {videos ? (
+              <p>
+                Videos are published as uploaded, without re-encoding. Export
+                them as H.264 with AAC sound, 1080 × 1920.
+              </p>
+            ) : null}
+          </>
+        )
       }
     >
       <div
         className={`flex flex-col gap-2 rounded-md ${dragging ? "ring-2 ring-brand ring-offset-4 ring-offset-bg" : ""} ${held ? "select-none" : ""}`}
       >
         {pics.map((p, i) => {
-          const [cw, ch] = p.media
-            ? cropTo(p.media.width, p.media.height, cut)
-            : [0, 0];
+          // A video goes out as it is; only pictures are cut.
+          const [cw, ch] = !p.media
+            ? [0, 0]
+            : p.video
+              ? [p.media.width, p.media.height]
+              : cropTo(p.media.width, p.media.height, cut);
           const cropped =
             p.media && (cw !== p.media.width || ch !== p.media.height);
           return (
@@ -905,54 +990,68 @@ function Pictures({
                 if (el) rows.current.set(p.key, el);
                 else rows.current.delete(p.key);
               }}
-              className={`flex items-start gap-2 rounded-md border bg-bg p-2 ${held === p.key ? "border-brand shadow-lg" : "border-line"}`}
+              className={`relative flex items-start gap-2 rounded-md border border-line bg-bg p-2 ${held === p.key ? "opacity-40" : ""}`}
             >
-              <button
-                type="button"
-                ref={(el) => {
-                  if (el) handles.current.set(p.key, el);
-                  else handles.current.delete(p.key);
-                }}
-                aria-label={`Move picture ${i + 1}`}
-                title="Drag to move, or use the arrow keys"
-                disabled={pics.length < 2}
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return;
-                  e.preventDefault();
-                  setHeld(p.key);
-                }}
-                onKeyDown={(e) => {
-                  const to =
-                    e.key === "ArrowUp"
-                      ? i - 1
-                      : e.key === "ArrowDown"
-                        ? i + 1
-                        : -1;
-                  if (to < 0 || to >= pics.length) return;
-                  e.preventDefault();
-                  onMove(i, to);
-                  // Moved in the page, the handle loses focus; it is given back.
-                  requestAnimationFrame(() =>
-                    handles.current.get(p.key)?.focus(),
-                  );
-                }}
-                className="cursor-grab touch-none self-stretch rounded-md px-0.5 text-faint hover:bg-fill hover:text-fg active:cursor-grabbing disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent"
-              >
-                <GripIcon />
-              </button>
+              {/* The gap it would be dropped into: a line in the space between rows, drawn over
+                  it rather than in the flow, so no row moves while the pointer does. */}
+              {gap === i ? (
+                <span className="pointer-events-none absolute inset-x-0 -top-[5px] h-0.5 rounded bg-brand" />
+              ) : null}
+              {gap === pics.length && i === pics.length - 1 ? (
+                <span className="pointer-events-none absolute inset-x-0 -bottom-[5px] h-0.5 rounded bg-brand" />
+              ) : null}
+              {max > 1 ? (
+                <button
+                  type="button"
+                  ref={(el) => {
+                    if (el) handles.current.set(p.key, el);
+                    else handles.current.delete(p.key);
+                  }}
+                  aria-label={`Move picture ${i + 1}`}
+                  title="Drag to move, or use the arrow keys"
+                  disabled={pics.length < 2}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    setHeld(p.key);
+                  }}
+                  onKeyDown={(e) => {
+                    const to =
+                      e.key === "ArrowUp"
+                        ? i - 1
+                        : e.key === "ArrowDown"
+                          ? i + 1
+                          : -1;
+                    if (to < 0 || to >= pics.length) return;
+                    e.preventDefault();
+                    onMove(i, to);
+                    // Moved in the page, the handle loses focus; it is given back.
+                    requestAnimationFrame(() =>
+                      handles.current.get(p.key)?.focus(),
+                    );
+                  }}
+                  className="cursor-grab touch-none self-stretch rounded-md px-0.5 text-faint hover:bg-fill hover:text-fg active:cursor-grabbing disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent"
+                >
+                  <GripIcon />
+                </button>
+              ) : null}
               {/* In the shape it is published in, which is every picture's in the post, filled
                   about the middle as the server cuts it: what goes out, and nothing else. One
                   shape for all, so the fields beside line up without a slot to fill. */}
               <span
                 className="relative h-16 shrink-0 overflow-hidden rounded bg-fill sm:h-20"
                 style={{
-                  aspectRatio: p.media ? `${cw} / ${ch}` : String(cut || 1),
+                  aspectRatio: p.media
+                    ? `${cw} / ${ch}`
+                    : p.video
+                      ? "9 / 16"
+                      : String(cut || 1),
                 }}
               >
-                <img
-                  src={p.media?.url ?? p.preview}
+                <Thumb
+                  url={p.media?.url ?? p.preview ?? ""}
+                  video={p.video}
                   alt={p.alt}
-                  draggable={false}
                   className={`size-full object-cover ${p.media ? "" : "opacity-50"}`}
                 />
                 {i === 0 && pics.length > 1 ? (
@@ -964,15 +1063,17 @@ function Pictures({
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 {/* As tall as what is written in it, where the browser can say: a description is
                     a sentence or two, and a field one line high showed its start. */}
-                <textarea
-                  rows={2}
-                  className={`${fieldLook} w-full resize-none py-1.5 [field-sizing:content]`}
-                  aria-label={`Description of picture ${i + 1}`}
-                  placeholder="Description"
-                  value={p.alt}
-                  maxLength={limits?.altText}
-                  onChange={(e) => onAlt(p.key, e.target.value)}
-                />
+                {takesAlt && !p.video ? (
+                  <textarea
+                    rows={2}
+                    className={`${fieldLook} w-full resize-none py-1.5 [field-sizing:content]`}
+                    aria-label={`Description of picture ${i + 1}`}
+                    placeholder="Description"
+                    value={p.alt}
+                    maxLength={limits?.altText}
+                    onChange={(e) => onAlt(p.key, e.target.value)}
+                  />
+                ) : null}
                 <p className="text-xs text-muted">
                   {p.error ? (
                     <span className="text-accent">
@@ -982,19 +1083,24 @@ function Pictures({
                     <>
                       {p.media.width} × {p.media.height},{" "}
                       {ratio(p.media.width, p.media.height)}
+                      {p.video ? ` · ${playTime(p.media.durationMs)}` : ""}
                       {cropped
                         ? ` · cropped to ${ratio(cw, ch)} when published`
                         : ""}
-                      {" · "}
-                      <button
-                        type="button"
-                        className="underline-offset-2 hover:text-fg hover:underline"
-                        onClick={() => setTagging(p.key)}
-                      >
-                        {p.people.length
-                          ? `${p.people.length} tagged`
-                          : "Tag people"}
-                      </button>
+                      {takesPeople && !p.video ? (
+                        <>
+                          {" · "}
+                          <button
+                            type="button"
+                            className="underline-offset-2 hover:text-fg hover:underline"
+                            onClick={() => setTagging(p.key)}
+                          >
+                            {p.people.length
+                              ? `${p.people.length} tagged`
+                              : "Tag people"}
+                          </button>
+                        </>
+                      ) : null}
                     </>
                   ) : (
                     `Uploading ${p.name ?? ""}…`
@@ -1021,16 +1127,21 @@ function Pictures({
             onClose={() => setTagging(null)}
           />
         ) : null}
-        <div>
+        {/* One a kind holds one of is taken out to be replaced: a button to add a second, never
+            to be enabled, is not offered beside it. */}
+        <div hidden={max === 1 && pics.length > 0}>
           <input
             ref={picker}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            multiple
+            accept={[
+              ...(images ? ["image/jpeg,image/png,image/webp,image/gif"] : []),
+              ...(videos ? videoTypes : []),
+            ].join(",")}
+            multiple={max > 1}
             hidden
-            aria-label="Pictures to add"
+            aria-label={max > 1 ? "Pictures to add" : `A ${one} to add`}
             onChange={(e) => {
-              onAdd(picturesOf(e.target.files));
+              onAdd(mediaOf(e.target.files, limits));
               e.target.value = "";
             }}
           />
@@ -1039,9 +1150,15 @@ function Pictures({
               disabled={pics.length >= max}
               onClick={() => picker.current?.click()}
             >
-              {pics.length ? "Add more pictures" : "Add pictures"}
+              {max > 1
+                ? pics.length
+                  ? "Add more pictures"
+                  : "Add pictures"
+                : `Add a ${one}`}
             </Button>
-            <span className="text-xs text-muted">or drop or paste them</span>
+            <span className="text-xs text-muted">
+              or drop or paste {max > 1 ? "them" : "it"}
+            </span>
           </div>
         </div>
       </div>
@@ -1195,10 +1312,26 @@ function carriesFiles(data: DataTransfer | null): boolean {
   return !!data && Array.from(data.types).includes("Files");
 }
 
-/** The pictures among files: whatever is not one is left out rather than uploaded to be refused. */
-function picturesOf(files: FileList | null): File[] {
-  return Array.from(files ?? []).filter((f) => f.type.startsWith("image/"));
+/** The videos the server keeps: MP4 and MOV. */
+const videoTypes = ["video/mp4", "video/quicktime"];
+
+/**
+ * What a kind takes among files: pictures, videos or either. The rest is left out rather than
+ * uploaded to be refused.
+ */
+function mediaOf(files: FileList | null, limits: Limits | undefined): File[] {
+  return Array.from(files ?? []).filter((f) =>
+    videoTypes.includes(f.type)
+      ? (limits?.videos ?? false)
+      : f.type.startsWith("image/") && (limits?.images ?? true),
+  );
 }
+
+const kindNames: Record<string, string> = {
+  post: "Post",
+  story: "Story",
+  reel: "Reel",
+};
 
 /**
  * Whether a paste into a field is the text it carries rather than its pictures: there is text,
@@ -1241,6 +1374,18 @@ function IconButton({
       {children}
     </button>
   );
+}
+
+/** Seconds as said: whole minutes from two on, "15 minutes"; "60 seconds" below. */
+const said = (s: number) =>
+  s >= 120 && s % 60 === 0 ? `${s / 60} minutes` : `${s} seconds`;
+
+/** A video's shortest and longest, as said: "3 to 60 seconds", "3 seconds to 15 minutes". */
+function lengths(min: number, max: number): string {
+  const [a, b] = [said(min), said(max)];
+  return a.endsWith(" seconds") && b.endsWith(" seconds")
+    ? `${min} to ${b}`
+    : `${a} to ${b}`;
 }
 
 /** One count against its limit, red once it is over. */
@@ -1351,20 +1496,34 @@ function PostView({
           ) : null}
         </p>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {post.media.map((m) => (
-            <img
-              key={m.id}
-              src={m.url}
-              alt={m.alt}
-              title={m.alt}
-              style={cut ? { aspectRatio: String(cut) } : undefined}
-              className="w-full rounded object-cover"
-            />
-          ))}
+          {post.media.map((m) =>
+            m.kind === "video" ? (
+              <video
+                key={m.id}
+                src={m.url}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full rounded bg-fill"
+              />
+            ) : (
+              <img
+                key={m.id}
+                src={m.url}
+                alt={m.alt}
+                title={m.alt}
+                style={cut ? { aspectRatio: String(cut) } : undefined}
+                className="w-full rounded object-cover"
+              />
+            ),
+          )}
         </div>
-        <p className="whitespace-pre-wrap break-words">
-          {post.caption || <span className="text-faint">No caption</span>}
-        </p>
+        {/* A story has nothing written to show, and no lack of it to say. */}
+        {limits && !limits.caption ? null : (
+          <p className="whitespace-pre-wrap break-words">
+            {post.caption || <span className="text-faint">No caption</span>}
+          </p>
+        )}
         <PostExtras post={post} />
         <div className="flex flex-wrap items-center gap-1.5">
           {post.tags.map((t) => (

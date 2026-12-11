@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getAccounts } from "@app/api/actions";
 import { qk } from "@app/api/keys";
 import { CogIcon } from "@app/components/icons/Icon";
+import { SchemeSwitch } from "@app/components/SchemeSwitch";
 import { Wordmark } from "@app/components/Wordmark";
 import { AgentAccessMenu } from "@app/islands/app/AgentAccess";
 import { Link } from "@app/islands/app/Link";
@@ -13,7 +14,8 @@ const link =
 
 /**
  * The bar across the top: the name, which is the queue; Accounts, which says when one needs
- * connecting again; agent access, the agents let in and a link for another; and Settings.
+ * connecting again; agent access, the agents let in and a link for another; the color scheme;
+ * and Settings.
  */
 export function Header({ route }: { route: Route }) {
   const accounts = useQuery({ queryKey: qk.accounts, queryFn: getAccounts });
@@ -52,6 +54,7 @@ export function Header({ route }: { route: Route }) {
           </Link>
         </nav>
         <AgentAccessMenu />
+        <SchemeSwitch />
         <Link
           href={paths.settings}
           aria-current={route.page === "settings" ? "page" : undefined}

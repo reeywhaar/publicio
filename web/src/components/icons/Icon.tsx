@@ -149,7 +149,7 @@ export const PinIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
-/** Asleep: a snoozed task, or the way to snooze one. */
+/** Dark: the dark scheme. */
 export const MoonIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
@@ -234,5 +234,21 @@ export const KeyIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <circle cx="8" cy="15" r="4" />
     <path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M19 4l2 2" />
+  </Icon>
+);
+
+/** Light: the light scheme. */
+export const SunIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+  </Icon>
+);
+
+/** A screen: whatever the system says, as the scheme. */
+export const MonitorIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="12.5" rx="2" />
+    <path d="M8.5 20.5h7M12 16.5v4" />
   </Icon>
 );

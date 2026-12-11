@@ -55,14 +55,40 @@ const (
 	locationMax      = 200
 )
 
-// Media is a picture uploaded for a post.
+// Kinds of media.
+const (
+	MediaImage = "image"
+	MediaVideo = "video"
+)
+
+// Media is a picture or a video uploaded for a post.
 type Media struct {
-	ID        string
-	UserID    int64
-	Width     int
-	Height    int
-	Bytes     int64
-	CreatedAt time.Time
+	ID     string
+	UserID int64
+	// Kind is image or video; Mime what its file is: image/jpeg, video/mp4 or video/quicktime.
+	Kind string
+	Mime string
+	// Width and Height are as it is shown: a video turned as its file says it was held.
+	Width  int
+	Height int
+	Bytes  int64
+	// DurationMs is a video's length, 0 for a picture.
+	DurationMs int64
+	CreatedAt  time.Time
+}
+
+// IsVideo is whether it is a video.
+func (m Media) IsVideo() bool { return m.Kind == MediaVideo }
+
+// File is its file's name in the media directory, and in its address.
+func (m Media) File() string {
+	switch m.Mime {
+	case "video/mp4":
+		return m.ID + ".mp4"
+	case "video/quicktime":
+		return m.ID + ".mov"
+	}
+	return m.ID + ".jpg"
 }
 
 // PostMedia is a picture as a post has it: in its place, with its description and the people
@@ -143,26 +169,30 @@ type PostInput struct {
 	Version int
 }
 
-// AddMedia keeps a picture whose file is written already.
+// AddMedia keeps a picture or a video whose file is written already.
 func (s *Store) AddMedia(ctx context.Context, m Media) (Media, error) {
 	m.CreatedAt = s.Now()
+	if m.Kind == "" {
+		m.Kind, m.Mime = MediaImage, "image/jpeg"
+	}
 	_, err := s.writer.ExecContext(ctx,
-		`INSERT INTO media (id, user_id, width, height, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		m.ID, nullID(m.UserID), m.Width, m.Height, m.Bytes, unix(m.CreatedAt))
+		`INSERT INTO media (id, user_id, kind, mime, width, height, bytes, duration_ms, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, nullID(m.UserID), m.Kind, m.Mime, m.Width, m.Height, m.Bytes, m.DurationMs, unix(m.CreatedAt))
 	if err != nil {
 		return Media{}, fmt.Errorf("keep a picture: %w", err)
 	}
 	return m, nil
 }
 
-const mediaColumns = `id, coalesce(user_id, 0), width, height, bytes, created_at`
+const mediaColumns = `id, coalesce(user_id, 0), kind, mime, width, height, bytes, duration_ms, created_at`
 
 func scanMedia(row interface{ Scan(...any) error }) (Media, error) {
 	var (
 		m       Media
 		created int64
 	)
-	err := row.Scan(&m.ID, &m.UserID, &m.Width, &m.Height, &m.Bytes, &created)
+	err := row.Scan(&m.ID, &m.UserID, &m.Kind, &m.Mime, &m.Width, &m.Height, &m.Bytes, &m.DurationMs, &created)
 	m.CreatedAt = fromUnix(created)
 	return m, err
 }
@@ -474,7 +504,8 @@ func (s *Store) withMedia(ctx context.Context, posts []Post) error {
 	}
 	marks := strings.Repeat("?, ", len(ids))
 	rows, err := s.reader.QueryContext(ctx,
-		`SELECT pm.post_id, pm.alt_text, pm.people, m.id, coalesce(m.user_id, 0), m.width, m.height, m.bytes, m.created_at
+		`SELECT pm.post_id, pm.alt_text, pm.people, m.id, coalesce(m.user_id, 0), m.kind, m.mime, m.width, m.height,
+		        m.bytes, m.duration_ms, m.created_at
 		   FROM post_media pm JOIN media m ON m.id = pm.media_id
 		  WHERE pm.post_id IN (`+marks[:len(marks)-2]+`) ORDER BY pm.post_id, pm.position`, ids...)
 	if err != nil {
@@ -488,7 +519,8 @@ func (s *Store) withMedia(ctx context.Context, posts []Post) error {
 			people  string
 			created int64
 		)
-		if err := rows.Scan(&postID, &pm.AltText, &people, &pm.ID, &pm.UserID, &pm.Width, &pm.Height, &pm.Bytes, &created); err != nil {
+		if err := rows.Scan(&postID, &pm.AltText, &people, &pm.ID, &pm.UserID, &pm.Kind, &pm.Mime, &pm.Width, &pm.Height,
+			&pm.Bytes, &pm.DurationMs, &created); err != nil {
 			return fmt.Errorf("a post's pictures: %w", err)
 		}
 		pm.People = []UserTag{}
@@ -661,17 +693,23 @@ func (s *Store) UpdatePost(ctx context.Context, userID int64, id string, in Post
 		if err := editableIn(ctx, tx, id); err != nil {
 			return err
 		}
-		if in.Version != 0 {
-			var now int
-			if err := tx.QueryRowContext(ctx, `SELECT version FROM posts WHERE id = ?`, id).Scan(&now); err != nil {
-				return err
-			}
-			if now != in.Version {
-				return Changed("Not saved: the post was changed elsewhere since it was opened here.")
-			}
+		var (
+			version int
+			kind    string
+		)
+		if err := tx.QueryRowContext(ctx, `SELECT version, kind FROM posts WHERE id = ?`, id).Scan(&version, &kind); err != nil {
+			return err
+		}
+		if in.Version != 0 && version != in.Version {
+			return Changed("Not saved: the post was changed elsewhere since it was opened here.")
 		}
 		if err := s.checkInput(ctx, tx, userID, &in); err != nil {
 			return err
+		}
+		// A kind is what the rest of a post is made for: a story's picture and a reel's caption.
+		// It is chosen once, when the post is made.
+		if in.Kind != kind {
+			return Invalid("A %s can't be changed to a %s. Make a new one.", kind, in.Kind)
 		}
 		_, err := tx.ExecContext(ctx,
 			`UPDATE posts SET account_id = ?, kind = ?, caption = ?, status = ?, publish_at = ?,

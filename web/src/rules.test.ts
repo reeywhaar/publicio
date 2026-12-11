@@ -12,6 +12,14 @@ const limits: Limits = {
   ratioMax: 1.91,
   userTags: 20,
   collaborators: 3,
+  location: true,
+  aiLabel: true,
+  images: true,
+  videos: false,
+  durationMin: 0,
+  durationMax: 0,
+  videoBytesMax: 0,
+  videoWidthMax: 0,
 };
 
 describe("counts", () => {

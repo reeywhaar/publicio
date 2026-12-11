@@ -130,6 +130,19 @@ export type Limits = {
   /** The most people tagged on a picture, and collaborators on a post. */
   userTags: number;
   collaborators: number;
+  /** Whether it takes a location. */
+  location: boolean;
+  /** Whether it can be labelled as made with AI. */
+  aiLabel: boolean;
+  /** Whether it takes pictures, and videos. */
+  images: boolean;
+  videos: boolean;
+  /** A video's shortest and longest, in seconds; 0 when it takes none. */
+  durationMin: number;
+  durationMax: number;
+  videoBytesMax: number;
+  /** In pixels, as it plays. */
+  videoWidthMax: number;
 };
 
 /**
@@ -148,9 +161,12 @@ export type Platform = {
 
 export type Media = {
   id: string;
+  kind: "image" | "video";
   url: string;
   width: number;
   height: number;
+  /** A video's length; 0 for a picture. */
+  durationMs: number;
   bytes: number;
   created: number;
 };

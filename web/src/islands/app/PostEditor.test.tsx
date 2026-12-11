@@ -1,8 +1,8 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@app/api/transport";
-import type { Account, Platform, Post } from "@app/api/types";
+import type { Account, Limits, Platform, Post } from "@app/api/types";
 import { PostEditor } from "@app/islands/app/PostEditor";
 import { mount } from "@app/test/harness";
 
@@ -19,16 +19,41 @@ const account: Account = {
   connectedBy: null,
 };
 
+/** Limits that take nothing, for each kind's to say what it does take. */
+const none: Limits = {
+  caption: 0,
+  hashtags: 0,
+  mentions: 0,
+  altText: 0,
+  mediaMin: 0,
+  mediaMax: 0,
+  ratioMin: 0,
+  ratioMax: 0,
+  userTags: 0,
+  collaborators: 0,
+  location: false,
+  aiLabel: false,
+  images: false,
+  videos: false,
+  durationMin: 0,
+  durationMax: 0,
+  videoBytesMax: 0,
+  videoWidthMax: 0,
+};
+
 const instagram: Platform = {
   id: "instagram",
   name: "Instagram",
   configured: true,
   kinds: [
     { id: "post", name: "Post", available: true },
-    { id: "story", name: "Story", available: false },
+    { id: "story", name: "Story", available: true },
+    { id: "reel", name: "Reel", available: true },
   ],
+  // As the server has them.
   limits: {
     post: {
+      ...none,
       caption: 2200,
       hashtags: 30,
       mentions: 20,
@@ -39,17 +64,64 @@ const instagram: Platform = {
       ratioMax: 1.91,
       userTags: 20,
       collaborators: 3,
+      location: true,
+      aiLabel: true,
+      images: true,
+    },
+    story: {
+      ...none,
+      mediaMin: 1,
+      mediaMax: 1,
+      ratioMin: 0.1,
+      ratioMax: 10,
+      userTags: 20,
+      images: true,
+      videos: true,
+      durationMin: 3,
+      durationMax: 60,
+      videoBytesMax: 100 << 20,
+      videoWidthMax: 1920,
+    },
+    reel: {
+      ...none,
+      caption: 2200,
+      hashtags: 30,
+      mentions: 20,
+      mediaMin: 1,
+      mediaMax: 1,
+      ratioMin: 0.01,
+      ratioMax: 10,
+      collaborators: 3,
+      location: true,
+      aiLabel: true,
+      videos: true,
+      durationMin: 3,
+      durationMax: 900,
+      videoBytesMax: 300 << 20,
+      videoWidthMax: 1920,
     },
   },
 };
 
 const picture = {
   id: "pic",
+  kind: "image" as const,
   url: "/media/pic.jpg",
   width: 1080,
   height: 1080,
+  durationMs: 0,
   bytes: 1000,
   created: 0,
+};
+
+const movie = {
+  ...picture,
+  id: "mov",
+  kind: "video" as const,
+  url: "/media/mov.mp4",
+  width: 1080,
+  height: 1920,
+  durationMs: 12_400,
 };
 
 const postPosts = vi.fn();
@@ -379,18 +451,106 @@ describe("the post editor", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("offers a story without letting it be chosen yet", async () => {
+  it("makes a new story of one video, with nothing written", async () => {
+    postPosts.mockResolvedValue({ post: saved("draft") });
+    postMedia.mockResolvedValue({ media: movie });
     mount(
       <PostEditor
         tab="queue"
         tag={null}
-        open="new"
+        open="new-story"
         onClose={onClose}
         onSaved={onSaved}
       />,
     );
-    const story = await screen.findByRole("button", { name: "Story" });
-    expect((story as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByText("New story")).toBeTruthy();
+    // A story has no caption, collaborators, location or label, and its kind is not a choice.
+    expect(screen.queryByLabelText("Caption")).toBeNull();
+    expect(screen.queryByLabelText("Collaborators")).toBeNull();
+    expect(screen.queryByLabelText("Location")).toBeNull();
+    expect(screen.queryByLabelText(/Made with AI/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reel" })).toBeNull();
+
+    const input = screen.getByLabelText(
+      "A picture or video to add",
+    ) as HTMLInputElement;
+    expect(input.accept).toBe(
+      "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime",
+    );
+    expect(input.multiple).toBe(false);
+    fireEvent.change(input, {
+      target: { files: [new File(["x"], "a.mp4", { type: "video/mp4" })] },
+    });
+    // Its size and length, and nothing to describe or tag on it.
+    await screen.findByText(/1080 × 1920, 1:1.78 · 0:12/);
+    expect(screen.queryByLabelText("Description of picture 1")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tag people" })).toBeNull();
+    // It holds one: there is no adding a second.
+    expect(
+      screen
+        .getByRole("button", { name: "Add a picture or video", hidden: true })
+        .closest("[hidden]"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(postPosts).toHaveBeenCalled());
+    expect(postPosts.mock.calls[0]![0]).toMatchObject({
+      kind: "story",
+      caption: "",
+      aiGenerated: false,
+      collaborators: [],
+      location: "",
+      media: [{ id: "mov", alt: "", people: [] }],
+    });
+  });
+
+  it("takes only a video into a reel, which has a caption", async () => {
+    postMedia.mockResolvedValue({ media: movie });
+    mount(
+      <PostEditor
+        tab="queue"
+        tag={null}
+        open="new-reel"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    expect(await screen.findByText("New reel")).toBeTruthy();
+    expect(screen.getByLabelText("Caption")).toBeTruthy();
+    expect(screen.getByLabelText(/Made with AI/)).toBeTruthy();
+    expect(
+      (screen.getByLabelText("A video to add") as HTMLInputElement).accept,
+    ).toBe("video/mp4,video/quicktime");
+
+    const movieFile = new File(["x"], "a.mov", { type: "video/quicktime" });
+    fireEvent.drop(document.getElementById("post")!, {
+      dataTransfer: {
+        types: ["Files"],
+        files: [new File(["x"], "a.jpg", { type: "image/jpeg" }), movieFile],
+      },
+    });
+    await screen.findByText(/0:12/);
+    expect(postMedia).toHaveBeenCalledTimes(1);
+    expect(postMedia).toHaveBeenCalledWith(movieFile);
+  });
+
+  it("keeps a saved post's kind, with no way to change it", async () => {
+    getPostsById.mockResolvedValue({ post: saved("draft") });
+    mount(
+      <PostEditor
+        tab="drafts"
+        tag={null}
+        open="8qw4tz9k"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+    await screen.findByLabelText("Caption");
+    // Titled by its kind; its status, beside its id, says it is a draft.
+    expect(screen.getByRole("heading", { name: "Post" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Story" })).toBeNull();
+    expect(screen.queryByText("Kind")).toBeNull();
   });
 
   it("shows a published post without letting it be changed", async () => {
@@ -495,13 +655,23 @@ describe("the post editor", () => {
       row.getBoundingClientRect = () =>
         ({ top: i * 100, height: 100, bottom: i * 100 + 100 }) as DOMRect;
     });
+    const held = screen.getByLabelText("Move picture 1").parentElement!;
     fireEvent(
       screen.getByLabelText("Move picture 1"),
       new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
     );
-    window.dispatchEvent(new MouseEvent("pointermove", { clientY: 180 }));
-    window.dispatchEvent(new MouseEvent("pointerup"));
+    expect(held.className).toContain("opacity-40");
+    act(() => {
+      window.dispatchEvent(new MouseEvent("pointermove", { clientY: 180 }));
+    });
+    // While it is held nothing moves: a line after the last row says where it goes.
+    expect(order()).toEqual(["a", "b"]);
+    expect(document.querySelector(".bg-brand.-bottom-\\[5px\\]")).toBeTruthy();
+    act(() => {
+      window.dispatchEvent(new MouseEvent("pointerup"));
+    });
     await waitFor(() => expect(order()).toEqual(["b", "a"]));
+    expect(document.querySelector(".opacity-40")).toBeNull();
   });
 
   it("says a picture Instagram would not take the shape of is cropped", async () => {

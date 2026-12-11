@@ -10,8 +10,28 @@ export type Tab = "queue" | "drafts" | "published" | "failed";
 /** In the order a post goes through them: written, queued, then out or not. */
 export const tabs: Tab[] = ["drafts", "queue", "published", "failed"];
 
-/** The post open in the editor: one by id, a new one, or none. */
-export type Open = string | "new" | null;
+/**
+ * The post open in the editor: one by id, a new one of a kind, or none. A new post is "new", a
+ * new story "new-story", a new reel "new-reel".
+ */
+export type Open = string | null;
+
+/** What "new" an address says, and what it is a new one of. */
+const fresh: Record<string, string> = {
+  new: "post",
+  "new-story": "story",
+  "new-reel": "reel",
+};
+
+/** The kind of post an open new one is, or null when it is one by id, or none. */
+export function newKind(open: Open): string | null {
+  return open !== null ? (fresh[open] ?? null) : null;
+}
+
+/** Where a new post of a kind is opened. */
+export function opening(kind: string): Open {
+  return kind === "post" ? "new" : `new-${kind}`;
+}
 
 /** A post's id, as an address may hold it typed: eight characters of Crockford's base32. */
 const postID = /^[0-9a-hjkmnp-tv-z]{8}$/;
@@ -45,7 +65,7 @@ export const paths = {
 };
 
 function openOf(value: string | null): Open {
-  if (value === "new") return "new";
+  if (value && value in fresh) return value;
   const id = value?.toLowerCase();
   return id && postID.test(id) ? id : null;
 }
@@ -63,7 +83,7 @@ export function parse(address: string): Route {
   // What a letter links to: one post, over the queue.
   const post = /^\/posts\/([^/]+)$/.exec(path);
   const opened = post ? openOf(post[1]!) : null;
-  if (opened && opened !== "new") {
+  if (opened && !newKind(opened)) {
     return { page: "posts", tab: "queue", open: opened, tag: null };
   }
   if (path === paths.accounts) return { page: "accounts" };

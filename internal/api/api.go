@@ -300,7 +300,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		// letter. A picture is sent as itself, which a form can send as well, and is let in by a
 		// session or a token like everything else.
 		ct := r.Header.Get("Content-Type")
-		picture := (r.URL.Path == "/api/media" || r.URL.Path == "/api/v1/media") && strings.HasPrefix(ct, "image/")
+		picture := (r.URL.Path == "/api/media" || r.URL.Path == "/api/v1/media") &&
+			(strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "video/"))
 		if r.ContentLength != 0 && !isJSON(ct) && !(isV1(r) && mediaIs(ct, MediaType)) && !picture {
 			want := "application/json"
 			if isV1(r) {

@@ -23,6 +23,7 @@ import (
 	"publicio/internal/instagram/standin"
 	"publicio/internal/mail"
 	"publicio/internal/media"
+	"publicio/internal/media/mediatest"
 	"publicio/internal/notify"
 	"publicio/internal/publish"
 	"publicio/internal/store"
@@ -111,6 +112,9 @@ func newSite(t *testing.T) *site {
 	return s
 }
 
+// mp4 is a video, sent as itself.
+type mp4 []byte
+
 // browser is somebody with a cookie jar, who follows no redirect on their own.
 type browser struct {
 	s      *site
@@ -160,6 +164,8 @@ func (b *browser) do(method, path string, body any) result {
 	case nil:
 	case []byte:
 		rd, ct = bytes.NewReader(v), "image/png"
+	case mp4:
+		rd, ct = bytes.NewReader(v), "video/mp4"
 	default:
 		raw, _ := json.Marshal(v)
 		rd, ct = bytes.NewReader(raw), "application/json"
@@ -974,5 +980,58 @@ func TestAProxySetInSettingsCarriesEveryRequestToMeta(t *testing.T) {
 	}
 	if res := b.do("POST", "/api/accounts/1/check", nil); res.status != 200 || res.json(t)["ok"] != true || px.Relayed.Load() != relayed {
 		t.Fatalf("after removing it, checked through it: %d %s, %d more", res.status, res.body, px.Relayed.Load()-relayed)
+	}
+}
+
+func TestAVideoIsUploadedAsItIsAndMakesAReel(t *testing.T) {
+	s := newSite(t)
+	b := s.signedIn()
+	b.connect()
+	up := b.do("POST", "/api/media", mp4(mediatest.Movie("isom", 1920, 1080, true, 1000, 12_000)))
+	if up.status != 201 {
+		t.Fatalf("upload: %d %s", up.status, up.body)
+	}
+	m := up.json(t)["media"].(map[string]any)
+	if m["kind"] != "video" || m["width"] != 1080.0 || m["height"] != 1920.0 || m["durationMs"] != 12000.0 ||
+		!strings.HasSuffix(m["url"].(string), ".mp4") {
+		t.Fatalf("media: %v", m)
+	}
+	if got := s.browser().do("GET", m["url"].(string), nil); got.status != 200 || got.header.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("its address: %d %q", got.status, got.header.Get("Content-Type"))
+	}
+
+	limits := b.do("GET", "/api/platforms", nil).json(t)["platforms"].([]any)[0].(map[string]any)["limits"].(map[string]any)
+	if reel := limits["reel"].(map[string]any); reel["videos"] != true || reel["images"] != false || reel["durationMax"] != 900.0 {
+		t.Fatalf("a reel's limits: %v", reel)
+	}
+
+	pic := b.do("POST", "/api/media", picture(t, 1080, 1080)).json(t)["media"].(map[string]any)["id"].(string)
+	reel := map[string]any{"account": 1, "kind": "reel", "caption": "Spring", "status": "queued", "media": []map[string]any{{"id": pic}}}
+	if res := b.do("POST", "/api/posts", reel); res.status != 422 || !strings.Contains(res.body, "A reel is a video") {
+		t.Fatalf("a reel of a picture: %d %s", res.status, res.body)
+	}
+	reel["media"] = []map[string]any{{"id": m["id"]}}
+	reel["status"] = "draft"
+	made := b.do("POST", "/api/posts", reel)
+	if made.status != 201 {
+		t.Fatalf("a reel: %d %s", made.status, made.body)
+	}
+	id := made.json(t)["post"].(map[string]any)["id"].(string)
+
+	// Its kind is its for good: written again without one it stays a reel, and as another kind
+	// it is refused, here and through the API.
+	delete(reel, "kind")
+	if res := b.do("PUT", "/api/posts/"+id, reel); res.status != 200 || res.json(t)["post"].(map[string]any)["kind"] != "reel" {
+		t.Fatalf("written again without a kind: %d %s", res.status, res.body)
+	}
+	reel["kind"] = "post"
+	if res := b.do("PUT", "/api/posts/"+id, reel); res.status < 400 || !strings.Contains(res.body, "A reel can't be changed to a post") {
+		t.Fatalf("made a post: %d %s", res.status, res.body)
+	}
+	agent := s.token("write")
+	if res := agent.doc("PATCH", "/api/v1/posts/"+id, map[string]any{"data": map[string]any{
+		"type": "posts", "id": id, "attributes": map[string]any{"kind": "story"},
+	}}); res.status < 400 || !strings.Contains(res.body, "A reel can't be changed to a story") {
+		t.Fatalf("made a story through the API: %d %s", res.status, res.body)
 	}
 }

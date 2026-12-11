@@ -18,6 +18,7 @@ import (
 	"publicio/internal/instagram/standin"
 	"publicio/internal/mail"
 	"publicio/internal/media"
+	"publicio/internal/media/mediatest"
 	"publicio/internal/notify"
 	"publicio/internal/store"
 )
@@ -54,7 +55,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	pictures := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		w.lib.Serve(rw, r, strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/media/"), ".jpg"))
+		w.lib.ServeFile(rw, r, strings.TrimPrefix(r.URL.Path, "/media/"))
 	}))
 	t.Cleanup(pictures.Close)
 	w.ig = standin.New()
@@ -113,6 +114,26 @@ func (w *world) picture(width, height int) store.MediaRef {
 		w.t.Fatal(err)
 	}
 	return store.MediaRef{ID: m.ID, AltText: "a picture"}
+}
+
+// video is a video of width by height and seconds long, uploaded.
+func (w *world) video(width, height int, seconds uint32) store.MediaRef {
+	m, err := w.lib.AddVideo(context.Background(), w.user.ID, bytes.NewReader(mediatest.Movie("isom", width, height, false, 1000, seconds*1000)))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return store.MediaRef{ID: m.ID}
+}
+
+// queueKind is queue, of a kind.
+func (w *world) queueKind(a store.Account, kind, caption string, pics ...store.MediaRef) store.Post {
+	p, err := w.st.CreatePost(context.Background(), w.user.ID, store.PostInput{
+		AccountID: a.ID, Kind: kind, Caption: caption, Status: store.StatusQueued, Media: pics,
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
 }
 
 func (w *world) queue(a store.Account, caption string, pics ...store.MediaRef) store.Post {
@@ -506,5 +527,52 @@ func TestAPostsCheckMakesItAsPublishingWouldAndPublishesNothing(t *testing.T) {
 	w.ig.Fail("media", 100)
 	if c := w.p.CheckPost(context.Background(), a, p, w.user.ID); c.OK || len(c.Steps) != 2 || c.Steps[1].OK {
 		t.Fatalf("Instagram refusing: %+v", c)
+	}
+}
+
+func TestAStoryIsAPictureOrAVideoAsItIsAndAReelAVideoWithItsCaption(t *testing.T) {
+	w := newWorld(t)
+	a := w.account()
+	// A picture a story takes in any shape, uncut; a video as it was uploaded.
+	tall := w.picture(1080, 2400)
+	tall.AltText = ""
+	pictureStory := w.queueKind(a, instagram.KindStory, "", tall)
+	videoStory := w.queueKind(a, instagram.KindStory, "", w.video(1080, 1920, 10))
+	reel := w.queueKind(a, instagram.KindReel, "Spring #sale", w.video(1080, 1920, 30))
+	w.p.Drain(context.Background())
+	for _, id := range []string{pictureStory.ID, videoStory.ID, reel.ID} {
+		if got := w.post(id); got.Status != store.StatusPublished {
+			t.Fatalf("%s: %+v", id, got)
+		}
+	}
+	if len(w.ig.FetchErrors) != 0 || w.ig.PublishedCount() != 3 {
+		t.Fatalf("fetches failed %v, published %d", w.ig.FetchErrors, w.ig.PublishedCount())
+	}
+	got := map[string]standin.Container{}
+	for _, id := range w.ig.Published {
+		c := w.ig.Container(id)
+		got[c.MediaType+" "+map[bool]string{true: "video", false: "picture"}[c.VideoURL != ""]] = c
+	}
+	// Uncut: its own address, not a crop's, which ends in the size it is cut to.
+	if c := got["STORIES picture"]; c.Width != 1080 || c.Height != 2400 || !strings.HasSuffix(c.ImageURL, "/"+tall.ID+".jpg") || c.Caption != "" {
+		t.Fatalf("a picture story: %+v", c)
+	}
+	if c := got["STORIES video"]; !strings.HasSuffix(c.VideoURL, ".mp4") {
+		t.Fatalf("a video story: %+v", c)
+	}
+	if c := got["REELS video"]; c.Caption != "Spring #sale" || !c.ShareToFeed || !strings.HasSuffix(c.VideoURL, ".mp4") {
+		t.Fatalf("a reel: %+v", c)
+	}
+
+	// A reel's check says what it is made of.
+	if c := w.p.CheckPost(context.Background(), a, w.post(reel.ID), w.user.ID); !c.OK || !strings.Contains(c.Steps[1].Said, "accepted the post: 1 video and the caption.") {
+		t.Fatalf("a reel's check: %+v", c)
+	}
+
+	// A reel of a picture is refused before Instagram is asked.
+	wrong := w.queueKind(a, instagram.KindReel, "", w.picture(1080, 1080))
+	w.p.Drain(context.Background())
+	if got := w.post(wrong.ID); got.Status != store.StatusFailed || !strings.Contains(got.Error, "A reel is a video") {
+		t.Fatalf("a reel of a picture: %+v", got)
 	}
 }

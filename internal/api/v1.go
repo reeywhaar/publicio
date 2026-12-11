@@ -10,6 +10,7 @@ import (
 	"publicio/internal/app"
 	"publicio/internal/ids"
 	"publicio/internal/instagram"
+	"publicio/internal/media"
 	"publicio/internal/store"
 )
 
@@ -154,7 +155,7 @@ func (s *Server) v1Platforms(w http.ResponseWriter, r *http.Request) {
 			"name":       "Instagram",
 			"configured": s.ig.Configured(),
 			"kinds":      instagram.Kinds,
-			"limits":     map[string]instagram.Limits{instagram.KindPost: instagram.PostLimits},
+			"limits":     instagram.KindLimits,
 		},
 		Links: self("platforms", store.PlatformInstagram),
 	}}, Links: &links{Self: "/api/v1/platforms"}})
@@ -235,7 +236,7 @@ func (s *Server) v1Upload(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errNotPicture):
 		refuseDoc(w, http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, err.Error())
-	case errors.Is(err, errTooLarge):
+	case errors.Is(err, errTooLarge), errors.Is(err, media.ErrVideoTooLarge):
 		refuseDoc(w, http.StatusRequestEntityTooLarge, CodeBodyTooLarge, err.Error())
 	case err != nil:
 		s.failDoc(w, r, err)
@@ -260,19 +261,22 @@ func (s *Server) v1Media(w http.ResponseWriter, r *http.Request) {
 // postPicture is a picture as a post has it: the picture, and its description and the people
 // tagged on it there.
 type postPicture struct {
-	ID     string          `json:"id"`
-	Alt    string          `json:"alt"`
-	People []store.UserTag `json:"people"`
-	URL    string          `json:"url"`
-	Width  int             `json:"width"`
-	Height int             `json:"height"`
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	Alt        string          `json:"alt"`
+	People     []store.UserTag `json:"people"`
+	URL        string          `json:"url"`
+	Width      int             `json:"width"`
+	Height     int             `json:"height"`
+	DurationMs int64           `json:"durationMs"`
 }
 
 func (s *Server) postResource(p store.Post, l lookups) resource {
 	pics := make([]postPicture, len(p.Media))
 	for i, m := range p.Media {
 		pics[i] = postPicture{
-			ID: m.ID, Alt: m.AltText, People: m.People, URL: s.mediaOut(m.Media)["url"].(string), Width: m.Width, Height: m.Height,
+			ID: m.ID, Kind: m.Kind, Alt: m.AltText, People: m.People, URL: s.mediaOut(m.Media)["url"].(string),
+			Width: m.Width, Height: m.Height, DurationMs: m.DurationMs,
 		}
 	}
 	id := p.ID

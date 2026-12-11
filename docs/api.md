@@ -19,8 +19,8 @@ acts as the user who made it: the posts it writes are theirs. Each route says in
 What JSON:API asks, and what this adds:
 
 - `application/vnd.api+json` both ways: another body is `415`, an Accept naming it only with
-  parameters other than `ext` and `profile` is `406`. A picture is the exception: it is sent as
-  itself, and answered with a document.
+  parameters other than `ext` and `profile` is `406`. A picture or a video is the exception: it
+  is sent as itself, and answered with a document.
 - A document is `{jsonapi, data, meta, links}`; a refusal is `{jsonapi, errors: [{status, code,
   title, detail}]}`, `code` being the contract and `detail` a sentence for a person.
 - Resources are `platforms`, `accounts`, `media` and `posts`. A post's account is its relationship
@@ -60,8 +60,8 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/vnd.api+jso
 | `GET /api/v1/platforms` | read | what each platform takes: kinds, and the limits of each |
 | `GET /api/v1/accounts` | read | the accounts; only one whose `state` is `connected` is published to |
 | `GET /api/v1/accounts/{id}` | read | one, with `meta.posts`, how many it has in each status |
-| `POST /api/v1/media` | write | a picture, as itself: `image/jpeg`, `image/png`, `image/webp` or `image/gif`, up to 40 MB |
-| `GET /api/v1/media/{id}` | read | one picture |
+| `POST /api/v1/media` | write | a picture, as itself: `image/jpeg`, `image/png`, `image/webp` or `image/gif`, up to 40 MB; or a video, `video/mp4` or `video/quicktime`, up to 300 MB |
+| `GET /api/v1/media/{id}` | read | one picture or video |
 | `GET /api/v1/posts` | read | posts, queued and publishing soonest first, the rest latest first |
 | `POST /api/v1/posts` | write | a post |
 | `GET /api/v1/posts/{id}` | read | one post; `attributes.problems` say what keeps it from being published |
@@ -82,8 +82,8 @@ The codes, for `/api/v1`'s errors and the interface's refusals alike:
 | 406 | `not_acceptable` | `/api/v1`: an Accept naming JSON:API's type with parameters it does not allow |
 | 409 | `conflict` | a post being published or out, a username or token name taken, the last user who can sign in, a resource of the wrong type |
 | 409 | `changed` | a post written over a change made since it was read; written again with no `version`, it goes over the change |
-| 413 | `body_too_large` | a body over 1 MB, or a picture over 40 MB |
-| 415 | `unsupported_media_type` | a body in the wrong media type, or a picture that is not an image |
+| 413 | `body_too_large` | a body over 1 MB, a picture over 40 MB or a video over 300 MB |
+| 415 | `unsupported_media_type` | a body in the wrong media type, a picture that is not an image, or a video that is not MP4 or MOV |
 | 422 | `not_publishable` | a queued post its platform would refuse |
 | 429 | `rate_limited` | too many sign-ins, links or tokens refused; wait a minute |
 | 502 | `relay_failed` | the relay refused; the message is its own words |
@@ -110,16 +110,16 @@ picture from here and made a post of it, which is left unpublished and forgotten
 `/oauth/instagram/callback`, which ends at `/accounts?connected=<usernames, by commas>` or
 `/accounts?error=<sentence>`.
 
-`POST /api/media` — the picture as itself: `201 {media: {id, url, width, height, bytes, created}}`.
-`GET /api/media/{id}` — `{media}`. `GET /media/{id}.jpg` — the picture, to anybody: Instagram
-fetches it from there.
+`POST /api/media` — the picture or video as itself: `201 {media: {id, kind, url, width, height,
+durationMs, bytes, created}}`, `kind` being `image` or `video`. `GET /api/media/{id}` — `{media}`.
+`GET /media/{id}.jpg`, `.mp4` or `.mov` — the file, to anybody: Instagram fetches it from there.
 
 A post's id is eight characters of Crockford's base32, `8qw4tz9k`, and is read in a path however
 it was typed: in capitals, with hyphens or spaces, with O, I and L for 0, 1 and 1.
 
 A post is `{id, account: {id, platform, username, picture, state}, kind, caption, status,
 publishAt, retryAt, attempts, author, created, updated, published, permalink, error, media: [{id,
-url, width, height, bytes, created, alt, people}], tags, collaborators, location, aiGenerated,
+kind, url, width, height, durationMs, bytes, created, alt, people}], tags, collaborators, location, aiGenerated,
 version, problems}`; `version` goes up with every change to the post, wherever it was made. See
 [publishing.md](publishing.md).
 

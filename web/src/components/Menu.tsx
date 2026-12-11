@@ -15,6 +15,8 @@ export function Menu({
   label,
   children,
   width = "w-[min(24rem,calc(100vw-1rem))]",
+  look = "inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted hover:bg-fill hover:text-fg aria-expanded:bg-fill aria-expanded:text-fg",
+  disabled,
 }: {
   /** The button's look and contents, given whether the panel is open. */
   trigger: (open: boolean) => ReactNode;
@@ -24,6 +26,9 @@ export function Menu({
   children: (close: () => void) => ReactNode;
   /** The panel's width: wide for content, narrow for a list of actions. */
   width?: string;
+  /** The button's classes: a quiet one by default, or a button's look. */
+  look?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -63,8 +68,9 @@ export function Menu({
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((was) => !was)}
-        className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap text-muted hover:bg-fill hover:text-fg aria-expanded:bg-fill aria-expanded:text-fg"
+        className={look}
       >
         {trigger(open)}
       </button>

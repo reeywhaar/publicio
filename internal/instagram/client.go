@@ -331,6 +331,8 @@ type Image struct {
 	URL     string
 	AltText string
 	People  []UserTag
+	// Video is whether it is a video, sent as video_url: a story's may be.
+	Video bool
 }
 
 // UserTag is somebody tagged on a picture: their username, at a point from 0 to 1 across and down
@@ -383,6 +385,30 @@ func (c *Client) CreateImage(ctx context.Context, token, userID string, img Imag
 	} else {
 		post.into(form)
 	}
+	return c.create(ctx, token, userID, form)
+}
+
+// CreateStory makes a container for a story: one picture or one video, with the people tagged on
+// it. A story takes no caption, collaborators or location.
+func (c *Client) CreateStory(ctx context.Context, token, userID string, m Image) (string, error) {
+	form := url.Values{"media_type": {"STORIES"}}
+	if m.Video {
+		form.Set("video_url", m.URL)
+	} else {
+		form.Set("image_url", m.URL)
+	}
+	if len(m.People) > 0 {
+		raw, _ := json.Marshal(m.People)
+		form.Set("user_tags", string(raw))
+	}
+	return c.create(ctx, token, userID, form)
+}
+
+// CreateReel makes a container for a reel: a video, with what the post carries, shown in the feed
+// as well as among reels.
+func (c *Client) CreateReel(ctx context.Context, token, userID, videoURL string, post Extras) (string, error) {
+	form := url.Values{"media_type": {"REELS"}, "video_url": {videoURL}, "share_to_feed": {"true"}}
+	post.into(form)
 	return c.create(ctx, token, userID, form)
 }
 

@@ -12,6 +12,7 @@ import (
 	"html"
 	"image"
 	"image/jpeg"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,11 @@ type Container struct {
 	Children []string
 	Item     bool
 	Status   string
+	// MediaType is what it was made as: "" for a picture, CAROUSEL, STORIES or REELS; VideoURL
+	// is a story's or a reel's video, and ShareToFeed whether a reel was to be shown in the feed.
+	MediaType   string
+	VideoURL    string
+	ShareToFeed bool
 	// People are the user_tags it was given, Location its location_id, Collaborators its
 	// collaborators, and AIGenerated whether is_ai_generated was true.
 	People        []Tag
@@ -373,6 +379,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		ImageURL: r.Form.Get("image_url"), Caption: r.Form.Get("caption"), AltText: r.Form.Get("alt_text"),
 		Item: r.Form.Get("is_carousel_item") == "true", Status: "IN_PROGRESS",
 		Location: r.Form.Get("location_id"), AIGenerated: r.Form.Get("is_ai_generated") == "true",
+		MediaType: r.Form.Get("media_type"), VideoURL: r.Form.Get("video_url"),
+		ShareToFeed: r.Form.Get("share_to_feed") == "true",
 	}
 	for field, into := range map[string]any{"user_tags": &c.People, "collaborators": &c.Collaborators} {
 		if raw := r.Form.Get(field); raw != "" && json.Unmarshal([]byte(raw), into) != nil {
@@ -384,10 +392,22 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "Invalid location ID")
 		return
 	}
-	if r.Form.Get("media_type") == "CAROUSEL" {
+	switch {
+	case c.MediaType == "CAROUSEL":
 		c.Children = strings.Split(r.Form.Get("children"), ",")
-	} else if c.Width, c.Height = s.fetch(c.ImageURL); c.Width == 0 {
-		c.Status = "ERROR"
+	case c.MediaType == "REELS" && c.VideoURL == "":
+		invalid(w, "The parameter video_url is required")
+		return
+	case c.VideoURL != "":
+		if !s.fetchVideo(c.VideoURL) {
+			c.Status = "ERROR"
+		}
+	default:
+		// A story's picture is taken in any shape, and shown on a background; a post's only
+		// within 4:5 and 1.91:1.
+		if c.Width, c.Height = s.fetch(c.ImageURL, c.MediaType == "STORIES"); c.Width == 0 {
+			c.Status = "ERROR"
+		}
 	}
 	s.mu.Lock()
 	s.next++
@@ -397,14 +417,41 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	answer(w, map[string]string{"id": c.ID})
 }
 
-// fetch gets a picture as Instagram does, and says its size, 0 by 0 for anything but a JPEG
-// Instagram would take the shape of.
-func (s *Server) fetch(u string) (int, int) {
+// from is where a picture or a video is fetched from: its address, or the same on PicturesFrom.
+func (s *Server) from(u string) string {
 	if s.PicturesFrom != "" {
 		if parsed, err := url.Parse(u); err == nil {
 			u = strings.TrimSuffix(s.PicturesFrom, "/") + parsed.RequestURI()
 		}
 	}
+	return u
+}
+
+// fetchVideo gets a video as Instagram does, and says whether it is an MP4 or a QuickTime file:
+// one that begins with an ftyp box.
+func (s *Server) fetchVideo(u string) bool {
+	u = s.from(u)
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(u)
+	ok := false
+	if err == nil {
+		head := make([]byte, 8)
+		_, rerr := io.ReadFull(resp.Body, head)
+		ok = resp.StatusCode == http.StatusOK && rerr == nil && string(head[4:8]) == "ftyp"
+		resp.Body.Close()
+	}
+	if !ok {
+		s.mu.Lock()
+		s.FetchErrors = append(s.FetchErrors, u)
+		s.mu.Unlock()
+	}
+	return ok
+}
+
+// fetch gets a picture as Instagram does, and says its size, 0 by 0 for anything but a JPEG
+// Instagram would take the shape of, any shape for a story's.
+func (s *Server) fetch(u string, anyShape bool) (int, int) {
+	u = s.from(u)
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(u)
 	var cfg image.Config
@@ -415,7 +462,7 @@ func (s *Server) fetch(u string) (int, int) {
 		resp.Body.Close()
 	}
 	r := float64(cfg.Width) / float64(max(cfg.Height, 1))
-	if err != nil || cfg.Width == 0 || r < 0.795 || r > 1.915 {
+	if err != nil || cfg.Width == 0 || (!anyShape && (r < 0.795 || r > 1.915)) {
 		s.mu.Lock()
 		s.FetchErrors = append(s.FetchErrors, u)
 		s.mu.Unlock()

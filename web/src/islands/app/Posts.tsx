@@ -5,15 +5,24 @@ import { getAccounts, getPosts } from "@app/api/actions";
 import { qk } from "@app/api/keys";
 import type { Post, Status } from "@app/api/types";
 import { Button, buttonLook } from "@app/components/Button";
-import { DummyRows } from "@app/components/Dummy";
+import { CopyButton } from "@app/components/CopyButton";
+import { Dummy } from "@app/components/Dummy";
+import { Thumb } from "@app/components/Thumb";
 import { Frame } from "@app/components/Frame";
-import { CrossIcon, ExternalIcon, ImageIcon } from "@app/components/icons/Icon";
-import { counted, until, when } from "@app/format";
+import {
+  ChevronDownIcon,
+  CrossIcon,
+  ExternalIcon,
+  ImageIcon,
+} from "@app/components/icons/Icon";
+import { Menu } from "@app/components/Menu";
+import { counted, playTime, until, when } from "@app/format";
 import { Link } from "@app/islands/app/Link";
 import { PostEditor } from "@app/islands/app/PostEditor";
 import { TagLink } from "@app/islands/app/TagLink";
 import {
   go,
+  opening,
   paths,
   tabs,
   type Open,
@@ -114,13 +123,35 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
               </Link>
             </span>
           ) : null}
-          <Button
-            variant="solid"
+          <Menu
+            label="New"
+            width="w-40"
+            look={buttonLook("solid")}
             disabled={none}
-            onClick={() => go(paths.posts(tab, "new", tag))}
+            trigger={() => (
+              <>
+                New <ChevronDownIcon />
+              </>
+            )}
           >
-            New post
-          </Button>
+            {(close) => (
+              <div className="flex flex-col p-1 text-sm">
+                {newKinds.map(([kind, name]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => {
+                      close();
+                      go(paths.posts(tab, opening(kind), tag));
+                    }}
+                    className="rounded-md px-3 py-2 text-left hover:bg-fill"
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Menu>
         </div>
       </div>
 
@@ -137,15 +168,19 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
           <Button onClick={() => posts.refetch()}>Try again</Button>
         </div>
       ) : posts.isPending ? (
-        <DummyRows count={4} className="[&>*]:h-20" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Dummy key={i} className="aspect-2/3 w-full rounded-lg" />
+          ))}
+        </div>
       ) : list.length === 0 ? (
         <p className="text-sm text-muted">
           {tag ? `No posts tagged ${tag}.` : emptyWords[tab]}
         </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-bg">
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {list.map((p) => (
-            <PostRow key={p.id} post={p} tab={tab} tag={tag} />
+            <PostCard key={p.id} post={p} tab={tab} tag={tag} />
           ))}
         </ul>
       )}
@@ -181,6 +216,13 @@ export function Posts({ tab, open, tag }: { tab: Tab; open: Open; tag: Tag }) {
   );
 }
 
+/** What a new post can be, as the New menu lists them. */
+const newKinds = [
+  ["post", "Post"],
+  ["story", "Story"],
+  ["reel", "Reel"],
+] as const;
+
 const emptyWords: Record<Tab, string> = {
   queue: "Nothing scheduled.",
   drafts: "No drafts.",
@@ -203,82 +245,107 @@ export function tabOf(status: Status): Tab {
 }
 
 /**
- * A post in the list. Its caption is the link to it, stretched over the whole row, so the row
+ * A post in the grid. Its caption is the link to it, stretched over the whole card, so the card
  * opens it wherever it is pressed but on its tags and its permalink, which lie above: a link
  * inside a link is neither.
  */
-function PostRow({ post: p, tab, tag }: { post: Post; tab: Tab; tag: Tag }) {
+function PostCard({ post: p, tab, tag }: { post: Post; tab: Tab; tag: Tag }) {
   const first = p.media[0];
+  const badge =
+    "absolute rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white tabular-nums";
   return (
-    <li className="relative flex items-center hover:bg-fill/50">
-      <div className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-(--h-padding)">
-        <span className="relative size-16 shrink-0 overflow-hidden rounded-md bg-fill">
-          {first ? (
-            <img
-              src={first.url}
-              alt={first.alt}
-              loading="lazy"
-              className="size-full object-cover"
-            />
-          ) : (
-            <ImageIcon className="m-auto mt-5 size-6 text-faint" />
-          )}
-          {p.media.length > 1 ? (
-            <span className="absolute right-1 bottom-1 rounded bg-black/60 px-1 text-[10px] text-white tabular-nums">
-              {p.media.length}
+    <li className="relative flex flex-col overflow-hidden rounded-lg border border-line bg-bg hover:border-faint">
+      {/* In Instagram's grid shape; a story or a reel's tall frame is cut about its middle. */}
+      <span className="relative flex aspect-4/5 items-center justify-center bg-fill">
+        {first ? (
+          <Thumb
+            url={first.url}
+            video={first.kind === "video"}
+            alt={first.alt}
+            lazy
+            className="size-full object-cover"
+          />
+        ) : (
+          <ImageIcon className="size-8 text-faint" />
+        )}
+        {/* A story without a caption is called one where its caption would be. */}
+        {p.kind === "reel" || (p.kind === "story" && p.caption) ? (
+          <span className={`${badge} top-2 left-2`}>
+            {p.kind === "story" ? "Story" : "Reel"}
+          </span>
+        ) : null}
+        {p.media.length > 1 ? (
+          <span className={`${badge} right-2 bottom-2`}>{p.media.length}</span>
+        ) : first?.kind === "video" ? (
+          <span className={`${badge} right-2 bottom-2`}>
+            {playTime(first.durationMs)}
+          </span>
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">
+        <Link
+          href={paths.posts(tab, p.id, tag)}
+          className="line-clamp-2 text-sm break-words after:absolute after:inset-0"
+        >
+          {p.caption || (
+            <span className="text-faint">
+              {p.kind === "story" ? "Story" : "No caption"}
             </span>
-          ) : null}
+          )}
+        </Link>
+        <span className="flex flex-col text-xs text-muted">
+          <span className="truncate font-medium text-fg">
+            @{p.account.username}
+          </span>
+          <Moment post={p} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <Link
-            href={paths.posts(tab, p.id, tag)}
-            className="line-clamp-2 text-sm break-words after:absolute after:inset-0"
-          >
-            {p.caption || <span className="text-faint">No caption</span>}
-          </Link>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-            <span className="font-mono text-faint">{p.id}</span>
-            <span className="font-medium text-fg">@{p.account.username}</span>
-            <Moment post={p} />
+        {p.status === "failed" && p.error ? (
+          <span className="line-clamp-3 text-xs text-accent">{p.error}</span>
+        ) : p.status === "queued" && p.retryAt > p.publishAt ? (
+          <span className="line-clamp-3 text-xs text-warn">
+            Failed {counted(p.attempts, "time", "times")}, retrying{" "}
+            {until(p.retryAt)}: {p.error}
+          </span>
+        ) : p.problems.length ? (
+          <span className="line-clamp-3 text-xs text-warn">
+            {p.status === "draft" ? "Can't be scheduled: " : ""}
+            {p.problems[0]}
+            {p.problems.length > 1
+              ? ` (and ${p.problems.length - 1} more)`
+              : ""}
+          </span>
+        ) : null}
+        {p.tags.length ? (
+          <span className="flex flex-wrap gap-1">
             {p.tags.map((t) => (
               <TagLink key={t} tag={t} href={paths.posts(tab, null, t)} />
             ))}
           </span>
-          {p.status === "failed" && p.error ? (
-            <span className="text-xs text-accent">{p.error}</span>
-          ) : p.status === "queued" && p.retryAt > p.publishAt ? (
-            <span className="text-xs text-warn">
-              Failed {counted(p.attempts, "time", "times")}, retrying{" "}
-              {until(p.retryAt)}: {p.error}
-            </span>
-          ) : p.problems.length ? (
-            <span className="text-xs text-warn">
-              {p.status === "draft" ? "Can't be scheduled: " : ""}
-              {p.problems[0]}
-              {p.problems.length > 1
-                ? ` (and ${p.problems.length - 1} more)`
-                : ""}
-            </span>
+        ) : null}
+        {/* At the foot, whatever is above it. */}
+        <span className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs">
+          {/* Raised over the link, as the tags are: the id is selected or copied here, to hand
+              to somebody or an agent, without the post opening. */}
+          <span className="relative inline-flex items-center gap-1 font-mono text-faint">
+            {p.id}
+            <CopyButton text={p.id} label={`the id of ${p.id}`} />
+          </span>
+          {p.permalink ? (
+            <a
+              href={p.permalink}
+              target="_blank"
+              rel="noreferrer"
+              className="relative inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
+            >
+              Instagram <ExternalIcon />
+            </a>
           ) : null}
         </span>
-      </div>
-      {p.permalink ? (
-        <a
-          href={p.permalink}
-          target="_blank"
-          rel="noreferrer"
-          className="relative inline-flex shrink-0 items-center gap-1 px-(--h-padding) py-3 text-xs text-muted underline-offset-2 hover:text-fg hover:underline"
-        >
-          Instagram <ExternalIcon />
-        </a>
-      ) : (
-        <span className="w-(--h-padding) shrink-0" />
-      )}
+      </span>
     </li>
   );
 }
 
-/** When a post goes, went, or was last touched, as its status says. */
 function Moment({ post: p }: { post: Post }) {
   switch (p.status) {
     case "publishing":

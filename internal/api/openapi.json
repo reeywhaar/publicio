@@ -191,8 +191,8 @@
     "/api/v1/media": {
       "post": {
         "operationId": "uploadMedia",
-        "summary": "Upload a picture",
-        "description": "The picture itself is the body, its type the Content-Type: the one route whose body is not a JSON:API document. It is kept as a JPEG at most 1440 pixels wide, turned as its EXIF says, without its metadata; width and height are as kept. One no post has is deleted a day after it was uploaded.",
+        "summary": "Upload a picture or a video",
+        "description": "The picture or video itself is the body, its type the Content-Type: the one route whose body is not a JSON:API document. A picture is kept as a JPEG at most 1440 pixels wide, turned as its EXIF says, without its metadata; width and height are as kept. A video (MP4 or MOV, at most 300 MB) is kept as it came, nothing re-encoded: export it as Instagram takes it, H.264 or HEVC with AAC sound, at most 1920 pixels wide. Its width and height are as it plays, turned as its rotation says. One no post has is deleted a day after it was uploaded.",
         "tags": [
           "media"
         ],
@@ -219,6 +219,18 @@
               }
             },
             "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/quicktime": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -1055,6 +1067,44 @@
                     },
                     "ratioMax": {
                       "type": "number"
+                    },
+                    "userTags": {
+                      "type": "integer",
+                      "description": "People tagged on one picture"
+                    },
+                    "collaborators": {
+                      "type": "integer"
+                    },
+                    "location": {
+                      "type": "boolean",
+                      "description": "Whether it takes a location"
+                    },
+                    "aiLabel": {
+                      "type": "boolean",
+                      "description": "Whether it can be labelled as made with AI"
+                    },
+                    "images": {
+                      "type": "boolean",
+                      "description": "Whether it takes pictures"
+                    },
+                    "videos": {
+                      "type": "boolean",
+                      "description": "Whether it takes videos"
+                    },
+                    "durationMin": {
+                      "type": "number",
+                      "description": "A video's shortest, in seconds"
+                    },
+                    "durationMax": {
+                      "type": "number",
+                      "description": "A video's longest, in seconds"
+                    },
+                    "videoBytesMax": {
+                      "type": "integer"
+                    },
+                    "videoWidthMax": {
+                      "type": "integer",
+                      "description": "In pixels, as it plays"
                     }
                   }
                 }
@@ -1131,15 +1181,26 @@
           "attributes": {
             "type": "object",
             "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "video"
+                ]
+              },
               "url": {
                 "type": "string",
-                "description": "Public: where platforms fetch it from"
+                "description": "Public: where platforms fetch it from. A picture ends in .jpg, a video in .mp4 or .mov"
               },
               "width": {
                 "type": "integer"
               },
               "height": {
                 "type": "integer"
+              },
+              "durationMs": {
+                "type": "integer",
+                "description": "A video's length; 0 for a picture"
               },
               "bytes": {
                 "type": "integer"
@@ -1171,7 +1232,13 @@
             "type": "object",
             "properties": {
               "kind": {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "post",
+                  "story",
+                  "reel"
+                ],
+                "description": "A post is one to ten pictures with a caption. A story is one picture or one video, with nothing written: no caption, collaborators or location; people can be tagged on a picture. A reel is one video with a caption, shown in the feed too"
               },
               "caption": {
                 "type": "string"
@@ -1224,6 +1291,13 @@
                     "id": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video"
+                      ]
+                    },
                     "alt": {
                       "type": "string"
                     },
@@ -1234,6 +1308,9 @@
                       "type": "integer"
                     },
                     "height": {
+                      "type": "integer"
+                    },
+                    "durationMs": {
                       "type": "integer"
                     },
                     "people": {
@@ -1315,7 +1392,12 @@
               "kind": {
                 "type": "string",
                 "default": "post",
-                "description": "One of the platform's kinds that is available"
+                "description": "See Post",
+                "enum": [
+                  "post",
+                  "story",
+                  "reel"
+                ]
               },
               "caption": {
                 "type": "string"
@@ -1425,7 +1507,12 @@
               "kind": {
                 "type": "string",
                 "default": "post",
-                "description": "One of the platform's kinds that is available"
+                "description": "The post's own, if given: a kind is chosen when a post is made, and a write that changes it is refused",
+                "enum": [
+                  "post",
+                  "story",
+                  "reel"
+                ]
               },
               "caption": {
                 "type": "string"

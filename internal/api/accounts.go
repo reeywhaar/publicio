@@ -28,7 +28,7 @@ func (s *Server) platforms(w http.ResponseWriter, r *http.Request) {
 		"name":       "Instagram",
 		"configured": s.ig.Configured(),
 		"kinds":      instagram.Kinds,
-		"limits":     map[string]instagram.Limits{instagram.KindPost: instagram.PostLimits},
+		"limits":     instagram.KindLimits,
 	}}})
 }
 

@@ -230,8 +230,21 @@ func (p *Publisher) toInstagram(ctx context.Context, log *slog.Logger, a store.A
 	return id, link, nil
 }
 
-// container makes what Instagram publishes: one picture's, or a carousel of each picture's.
+// container makes what Instagram publishes: a story's picture or video, a reel's video, or a
+// post's picture, or a carousel of each picture's.
 func (p *Publisher) container(ctx context.Context, token, user string, post store.Post) (string, error) {
+	switch post.Kind {
+	case instagram.KindStory:
+		// Taken in any shape, and not cut: Instagram shows a story's picture on a background.
+		m := post.Media[0]
+		media := instagram.Image{URL: MediaURL(p.base, m.File()), Video: m.IsVideo()}
+		for _, t := range m.People {
+			media.People = append(media.People, instagram.UserTag{Username: t.Username, X: t.X, Y: t.Y})
+		}
+		return p.ig.CreateStory(ctx, token, user, media)
+	case instagram.KindReel:
+		return p.ig.CreateReel(ctx, token, user, MediaURL(p.base, post.Media[0].File()), extras(post))
+	}
 	shape := instagram.Shape(post.Media[0].Width, post.Media[0].Height)
 	if len(post.Media) == 1 {
 		img, err := p.image(post.Media[0], shape)
@@ -276,7 +289,7 @@ func (p *Publisher) image(m store.PostMedia, shape float64) (instagram.Image, er
 			return instagram.Image{}, err
 		}
 	}
-	img := instagram.Image{URL: MediaURL(p.base, name), AltText: m.AltText}
+	img := instagram.Image{URL: MediaURL(p.base, name+".jpg"), AltText: m.AltText}
 	for _, t := range m.People {
 		x, y := instagram.TagAt(t.X, t.Y, m.Width, m.Height, shape)
 		img.People = append(img.People, instagram.UserTag{Username: t.Username, X: x, Y: y})
@@ -284,8 +297,9 @@ func (p *Publisher) image(m store.PostMedia, shape float64) (instagram.Image, er
 	return img, nil
 }
 
-// MediaURL is where a picture is fetched from, by a platform and the interface alike.
-func MediaURL(base, id string) string { return base + "/media/" + id + ".jpg" }
+// MediaURL is where a picture, a crop of one or a video is fetched from, by a platform and the
+// interface alike, by its file's name.
+func MediaURL(base, file string) string { return base + "/media/" + file }
 
 // ready waits for a container to be ready to publish.
 func (p *Publisher) ready(ctx context.Context, token, container string) error {
@@ -307,7 +321,7 @@ func (p *Publisher) readyWithin(ctx context.Context, token, container string, wi
 			if detail == "" {
 				detail = status
 			}
-			return fmt.Errorf("Instagram could not make the post from its pictures: %s", detail)
+			return fmt.Errorf("Instagram could not make the post: %s", detail)
 		}
 		if time.Now().After(deadline) {
 			// Transient: a container not ready yet may be by the next attempt, which takes it up.
@@ -324,7 +338,9 @@ func (p *Publisher) readyWithin(ctx context.Context, token, container string, wi
 func pictures(post store.Post) []instagram.Picture {
 	out := make([]instagram.Picture, len(post.Media))
 	for i, m := range post.Media {
-		out[i] = instagram.Picture{Width: m.Width, Height: m.Height, AltText: m.AltText}
+		out[i] = instagram.Picture{
+			Width: m.Width, Height: m.Height, AltText: m.AltText, Video: m.IsVideo(), DurationMs: m.DurationMs, Bytes: m.Bytes,
+		}
 		for _, t := range m.People {
 			out[i].People = append(out[i].People, t.Username)
 		}

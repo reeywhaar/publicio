@@ -134,3 +134,11 @@ export function size(bytes: number): string {
   }
   return `${n.toFixed(n < 10 ? 1 : 0)} ${scale[i]}`;
 }
+
+/** A video's length as a player shows it: 0:12, 4:05, 1:02:03. */
+export function playTime(ms: number): string {
+  const s = Math.round(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}

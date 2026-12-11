@@ -26,10 +26,39 @@ func TestEverythingInstagramWouldRefuseIsSaid(t *testing.T) {
 	}
 }
 
-func TestAStoryIsNamedButNotPublishedYet(t *testing.T) {
-	got := Check(KindStory, []Picture{{Width: 1080, Height: 1080}}, Extras{})
-	if len(got) != 1 || !strings.Contains(got[0], "not done yet") {
-		t.Fatalf("problems: %v", got)
+func TestAStoryIsOnePictureOrVideoWithNothingElseAndAReelOneVideo(t *testing.T) {
+	video := Picture{Width: 1080, Height: 1920, Video: true, DurationMs: 15_000, Bytes: 20 << 20}
+	for name, c := range map[string]struct {
+		kind     string
+		pictures []Picture
+		post     Extras
+		problems int
+	}{
+		"a story's video":   {KindStory, []Picture{video}, Extras{}, 0},
+		"a story's picture": {KindStory, []Picture{{Width: 1080, Height: 1920}}, Extras{}, 0},
+		"a reel": {KindReel, []Picture{video}, Extras{
+			Caption: "Spring #sale", Location: "123456789", Collaborators: []string{"friend"}, AIGenerated: true,
+		}, 0},
+		// A caption, two videos, a collaborator, a location and the AI label: none of which a
+		// story takes.
+		"a story with everything": {KindStory, []Picture{video, video}, Extras{
+			Caption: "Hi", Collaborators: []string{"friend"}, Location: "123456789", AIGenerated: true,
+		}, 5},
+		"a reel of a picture":   {KindReel, []Picture{{Width: 1080, Height: 1920}}, Extras{}, 1},
+		"a post of a video":     {KindPost, []Picture{video}, Extras{}, 1},
+		"a reel with nothing":   {KindReel, nil, Extras{}, 1},
+		"a story a minute long": {KindStory, []Picture{{Width: 1080, Height: 1920, Video: true, DurationMs: 61_000}}, Extras{}, 1},
+		"a reel a minute long":  {KindReel, []Picture{{Width: 1080, Height: 1920, Video: true, DurationMs: 61_000}}, Extras{}, 0},
+		"a reel of two seconds": {KindReel, []Picture{{Width: 1080, Height: 1920, Video: true, DurationMs: 2_000}}, Extras{}, 1},
+		"a reel in 4K":          {KindReel, []Picture{{Width: 2160, Height: 3840, Video: true, DurationMs: 9_000}}, Extras{}, 1},
+		"a reel of 400 MB":      {KindReel, []Picture{{Width: 1080, Height: 1920, Video: true, DurationMs: 9_000, Bytes: 400 << 20}}, Extras{}, 1},
+		"a reel of no length":   {KindReel, []Picture{{Width: 1080, Height: 1920, Video: true}}, Extras{}, 1},
+		"people on a reel":      {KindReel, []Picture{{Width: 1080, Height: 1920, Video: true, DurationMs: 9_000, People: []string{"a"}}}, Extras{}, 1},
+		"people on a story":     {KindStory, []Picture{{Width: 1080, Height: 1920, People: []string{"a"}}}, Extras{}, 0},
+	} {
+		if got := Check(c.kind, c.pictures, c.post); len(got) != c.problems {
+			t.Fatalf("%s: %d problems, want %d: %q", name, len(got), c.problems, got)
+		}
 	}
 }
 

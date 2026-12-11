@@ -21,6 +21,8 @@ import (
 const (
 	checkFor     = 30 * time.Second
 	checkPostFor = time.Minute
+	// checkVideoFor is a post with a video's: Instagram takes longer to make one.
+	checkVideoFor = 3 * time.Minute
 )
 
 // Check is how trying an account went: each step taken, in order, up to the first that failed.
@@ -111,7 +113,7 @@ func (p *Publisher) tryPicture(ctx context.Context, token, user string, by int64
 	if err != nil {
 		return fmt.Errorf("keep the test picture: %w", err)
 	}
-	container, err := p.ig.CreateImage(ctx, token, user, instagram.Image{URL: MediaURL(p.base, m.ID)}, &instagram.Extras{})
+	container, err := p.ig.CreateImage(ctx, token, user, instagram.Image{URL: MediaURL(p.base, m.File())}, &instagram.Extras{})
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 	}()
 	step := func(name string, err error, said string) bool {
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("Instagram didn't finish within %s. Publishing waits longer, so it may still work", checkPostFor)
+			err = fmt.Errorf("Instagram didn't finish in time. Publishing waits longer, so it may still work")
 		}
 		if err != nil {
 			said = sentence(err)
@@ -158,7 +160,13 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 		return c
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, checkPostFor)
+	within := checkPostFor
+	for _, m := range post.Media {
+		if m.IsVideo() {
+			within = checkVideoFor
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	container, err := p.container(ctx, a.AccessToken, a.ExternalID, post)
 	if err == nil {
@@ -173,10 +181,19 @@ func (p *Publisher) CheckPost(ctx context.Context, a store.Account, post store.P
 
 // carries is what a post Instagram took was made of, in words.
 func carries(post store.Post) string {
-	parts := []string{counted(len(post.Media), "picture", "pictures")}
-	people := 0
+	var parts []string
+	people, videos := 0, 0
 	for _, m := range post.Media {
 		people += len(m.People)
+		if m.IsVideo() {
+			videos++
+		}
+	}
+	if n := len(post.Media) - videos; n > 0 || videos == 0 {
+		parts = append(parts, counted(n, "picture", "pictures"))
+	}
+	if videos > 0 {
+		parts = append(parts, counted(videos, "video", "videos"))
 	}
 	if people > 0 {
 		parts = append(parts, counted(people, "person tagged", "people tagged"))

@@ -4,7 +4,8 @@ Self-hosted publishing to Instagram: write a post, give it a time, and it goes o
 static binary, one SQLite file, one port. X and Facebook are to follow.
 
 - **Posts to Instagram**: one picture, or a carousel of up to twenty, with a caption and a
-  description for each picture. Stories and reels are named, and not published yet.
+  description for each picture. Stories, one picture or video, and reels, one video with a
+  caption. Videos are MP4 or MOV, published as uploaded.
 - **A queue**: a post is a draft, published now, or queued for a time in your own zone, and the
   queue says what goes when. What Instagram would refuse is refused on queuing, with each reason.
 - **Tags** tie posts together, as one to Instagram and its twin elsewhere: typed separated by

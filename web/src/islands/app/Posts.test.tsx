@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Post, PostList } from "@app/api/types";
@@ -82,8 +82,28 @@ describe("posts", () => {
     expect(
       screen.getByRole("link", { name: "Every post" }).getAttribute("href"),
     ).toBe("/published");
+    // Its id is copied from the card, which is not a link.
+    expect(
+      screen
+        .getByRole("button", { name: "Copy the id of 8qw4tz9k" })
+        .closest("a"),
+    ).toBeNull();
     expect(getPosts).toHaveBeenCalledWith(
       expect.objectContaining({ status: "published", tag: "spring sale" }),
+    );
+  });
+
+  it("makes a new post of the kind chosen from New", async () => {
+    getPosts.mockResolvedValue(empty);
+    mount(<Posts tab="drafts" open={null} tag={null} />);
+    await screen.findByText("No drafts.");
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(
+      expect.arrayContaining(["Post", "Story", "Reel"]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reel" }));
+    expect(window.location.pathname + window.location.search).toBe(
+      "/drafts?post=new-reel",
     );
   });
 });

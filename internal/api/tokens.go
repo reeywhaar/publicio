@@ -231,7 +231,7 @@ func accessBrief(base, text string, tok store.Token, linkEnds time.Time) string 
 		"%s/api/v1/openapi.json: read it before the first request. Send and accept "+
 		"`application/vnd.api+json`. Times are Unix seconds.\n", base, base)
 	if writes {
-		p("- This token reads and writes: it uploads pictures, and writes, queues, changes and deletes posts.\n")
+		p("- This token reads and writes: it uploads pictures and videos, and writes, queues, changes and deletes posts.\n")
 	} else {
 		p("- This token reads. It takes every route whose `x-publicio-scope` is `read`: every GET. Anything " +
 			"else is `403`.\n")
@@ -240,8 +240,8 @@ func accessBrief(base, text string, tok store.Token, linkEnds time.Time) string 
 	p("\n## Where things are\n\n")
 	p("- The accounts posts go to, and whether each can be posted to now (`attributes.state` is " +
 		"`connected`): `GET /api/v1/accounts`.\n")
-	p("- What each platform takes: the kinds of post, how long a caption is, how many pictures and of " +
-		"what shape: `GET /api/v1/platforms`.\n")
+	p("- What each platform takes: the kinds of post, how long a caption is, how many pictures, of what " +
+		"shape, and how long a video: `GET /api/v1/platforms`.\n")
 	p("- Posts, soonest queued first, or by status (`draft`, `queued`, `publishing`, `published`, " +
 		"`failed`): `GET /api/v1/posts?filter[status]=queued`. One: `GET /api/v1/posts/{id}`, whose " +
 		"`attributes.problems` say what keeps it from being published. A post's id is eight characters, " +
@@ -254,7 +254,10 @@ func accessBrief(base, text string, tok store.Token, linkEnds time.Time) string 
 			"the body and its type as `Content-Type`, the one request that is not a JSON:API document. The " +
 			"answer's `data.id` is the picture's. It is kept as a JPEG no wider than 1440 pixels. A post's " +
 			"pictures are published in its cover's shape, cropped about the middle to within 4:5 upright and " +
-			"1.91:1 across, which is what Instagram takes; a picture of any shape can be uploaded.\n")
+			"1.91:1 across, which is what Instagram takes; a picture of any shape can be uploaded. A video, MP4 " +
+			"or MOV up to 300 MB, goes the same way as `video/mp4` or `video/quicktime` and is kept as it " +
+			"came, nothing re-encoded: export it as Instagram takes it, H.264 with AAC sound, at most 1920 " +
+			"pixels wide.\n")
 		p("2. `POST /api/v1/posts` with `{\"data\": {\"type\": \"posts\", \"attributes\": {\"caption\": " +
 			"\"…\", \"media\": [{\"id\": \"…\", \"alt\": \"…\"}]}, \"relationships\": {\"account\": " +
 			"{\"data\": {\"type\": \"accounts\", \"id\": \"1\"}}}}}`. That is a draft, kept and nothing " +
@@ -263,7 +266,9 @@ func accessBrief(base, text string, tok store.Token, linkEnds time.Time) string 
 			"reason. A picture's `people` tags accounts on it, `[{\"username\": \"…\", \"x\": 0.5, \"y\": 0.5}]`, " +
 			"x and y from 0 to 1 across and down the picture as uploaded; a post's `collaborators` are up to three " +
 			"usernames invited to share it, its `location` a Facebook Page's id, and `aiGenerated` labels it as " +
-			"made with AI.\n")
+			"made with AI. `kind` is `post`, the default, for one to ten pictures; `story` for one picture or " +
+			"one video, with no caption, collaborators or location; `reel` for one video with a caption. A " +
+			"post's kind is set when it is made and can't be changed.\n")
 		p("3. `PATCH /api/v1/posts/{id}` with the attributes to change, and only those, changes a draft, a " +
 			"queued post or a failed one; queuing a failed one tries it again. `tags` alone changes any post, " +
 			"published or not: `\"tags\": [\"…\"]` is the whole set, lowercase, none with a comma.\n")

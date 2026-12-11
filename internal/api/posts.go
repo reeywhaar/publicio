@@ -22,32 +22,51 @@ import (
 // mediaOut is a picture as the API says it: where it is, and its size.
 func (s *Server) mediaOut(m store.Media) map[string]any {
 	return map[string]any{
-		"id":      m.ID,
-		"url":     publish.MediaURL(s.base(), m.ID),
-		"width":   m.Width,
-		"height":  m.Height,
-		"bytes":   m.Bytes,
-		"created": m.CreatedAt.Unix(),
+		"id":         m.ID,
+		"kind":       m.Kind,
+		"durationMs": m.DurationMs,
+		"url":        publish.MediaURL(s.base(), m.File()),
+		"width":      m.Width,
+		"height":     m.Height,
+		"bytes":      m.Bytes,
+		"created":    m.CreatedAt.Unix(),
 	}
 }
 
 var (
-	errNotPicture = errors.New("Send the picture itself as the body, with its type as the Content-Type: image/jpeg, image/png, image/webp or image/gif.")
-	errTooLarge   = errors.New("A picture is at most 40 MB.")
+	errNotPicture = errors.New("Send the picture or video itself as the body, with its type as the Content-Type: " +
+		"image/jpeg, image/png, image/webp, image/gif, video/mp4 or video/quicktime.")
+	errTooLarge = errors.New("A picture is at most 40 MB.")
 )
 
-// takePicture keeps a picture sent as itself, its type the Content-Type, as a JPEG.
+// takePicture keeps a picture or a video sent as itself, its type the Content-Type: a picture as
+// a JPEG, a video as it came.
 func (s *Server) takePicture(w http.ResponseWriter, r *http.Request) (store.Media, error) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "image/") {
+	ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	ct = strings.ToLower(strings.TrimSpace(ct))
+	var (
+		m   store.Media
+		err error
+	)
+	switch {
+	case strings.HasPrefix(ct, "image/"):
+		m, err = s.media.Add(r.Context(), callerOf(r).user.ID, http.MaxBytesReader(w, r.Body, media.UploadMax+1))
+		var over *http.MaxBytesError
+		if errors.As(err, &over) {
+			return store.Media{}, errTooLarge
+		}
+	case slices.Contains(media.VideoTypes, ct):
+		m, err = s.media.AddVideo(r.Context(), callerOf(r).user.ID, http.MaxBytesReader(w, r.Body, media.VideoMax+1))
+		var over *http.MaxBytesError
+		if errors.As(err, &over) {
+			return store.Media{}, media.ErrVideoTooLarge
+		}
+	default:
 		return store.Media{}, errNotPicture
 	}
-	m, err := s.media.Add(r.Context(), callerOf(r).user.ID, http.MaxBytesReader(w, r.Body, media.UploadMax+1))
-	var over *http.MaxBytesError
-	if errors.As(err, &over) {
-		return store.Media{}, errTooLarge
-	}
 	if err == nil {
-		s.log.Info("picture uploaded", "media", m.ID, "width", m.Width, "height", m.Height, "user", callerOf(r).user.ID)
+		s.log.Info("media uploaded", "media", m.ID, "kind", m.Kind, "width", m.Width, "height", m.Height,
+			"bytes", m.Bytes, "user", callerOf(r).user.ID)
 	}
 	return m, err
 }
@@ -57,7 +76,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errNotPicture):
 		refuse(w, http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, err.Error())
-	case errors.Is(err, errTooLarge):
+	case errors.Is(err, errTooLarge), errors.Is(err, media.ErrVideoTooLarge):
 		refuse(w, http.StatusRequestEntityTooLarge, CodeBodyTooLarge, err.Error())
 	case err != nil:
 		s.fail(w, r, err)
@@ -89,12 +108,7 @@ func (s *Server) getMedia(w http.ResponseWriter, r *http.Request) {
 
 // serveMedia is a picture, to anybody with its address: Instagram fetches it without signing in.
 func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
-	id, ok := strings.CutSuffix(r.PathValue("file"), ".jpg")
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	s.media.Serve(w, r, id)
+	s.media.ServeFile(w, r, r.PathValue("file"))
 }
 
 // lookups are what a post or an account names, read once for a whole answer: every account by
@@ -173,7 +187,9 @@ func problems(a store.Account, p store.Post, now time.Time) []string {
 	if a.Platform == store.PlatformInstagram {
 		pics := make([]instagram.Picture, len(p.Media))
 		for i, m := range p.Media {
-			pics[i] = instagram.Picture{Width: m.Width, Height: m.Height, AltText: m.AltText}
+			pics[i] = instagram.Picture{
+				Width: m.Width, Height: m.Height, AltText: m.AltText, Video: m.IsVideo(), DurationMs: m.DurationMs, Bytes: m.Bytes,
+			}
 			for _, t := range m.People {
 				pics[i].People = append(pics[i].People, t.Username)
 			}
@@ -343,6 +359,20 @@ func fromUnix(sec int64) time.Time {
 // is queued is checked as its platform would check it, now rather than at its time, when a
 // refusal reaches nobody until the mail does; what stands in the way is said, and nothing written.
 func (s *Server) savePost(ctx context.Context, id string, author int64, in store.PostInput) (store.Post, []string, error) {
+	// A post's kind is chosen when it is made: one written again without a kind keeps its own,
+	// and one written as another kind is refused before what it holds is checked as that kind.
+	if id != "" {
+		was, err := s.store.PostOf(ctx, author, id)
+		if err != nil {
+			return store.Post{}, nil, err
+		}
+		if in.Kind == "" {
+			in.Kind = was.Kind
+		}
+		if in.Kind != was.Kind {
+			return store.Post{}, nil, store.Invalid("A %s can't be changed to a %s. Make a new one.", was.Kind, in.Kind)
+		}
+	}
 	if in.Kind == "" {
 		in.Kind = instagram.KindPost
 	}

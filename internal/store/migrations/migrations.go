@@ -31,6 +31,7 @@ var all = []Migration{
 	postVersion,
 	accountOwners,
 	proxy,
+	mediaVideo,
 }
 
 // exec runs a statement block as one migration.

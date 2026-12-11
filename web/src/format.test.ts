@@ -1,6 +1,7 @@
 import {
   dateTime,
   fromLocalInput,
+  playTime,
   span,
   toLocalInput,
   when,
@@ -12,6 +13,12 @@ describe("format", () => {
   it("says a span in its two largest units", () => {
     expect(span(90061)).toBe("1d 1h");
     expect(span(59)).toBe("59s");
+  });
+
+  it("says a video's length as a player does", () => {
+    expect(playTime(12_400)).toBe("0:12");
+    expect(playTime(245_000)).toBe("4:05");
+    expect(playTime(3_723_000)).toBe("1:02:03");
   });
 
   it("reads back the moment a datetime field was given", () => {

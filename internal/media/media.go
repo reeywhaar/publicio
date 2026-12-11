@@ -1,5 +1,6 @@
-// Package media is the pictures posts carry: taken in whatever a camera or a screenshot made,
-// kept as the JPEG every platform takes, and served from an address a platform can fetch.
+// Package media is the pictures and videos posts carry: a picture taken in whatever a camera or
+// a screenshot made and kept as the JPEG every platform takes, a video kept as it was uploaded,
+// and either served from an address a platform can fetch.
 //
 // It writes the files; internal/store keeps what is known of them.
 package media
@@ -19,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	// Each format a picture may come in registers itself with image.Decode.
@@ -31,8 +33,18 @@ import (
 	"publicio/internal/store"
 )
 
-// UploadMax is the most an upload may be: a phone's full-size photo with room to spare.
+// UploadMax is the most a picture's upload may be: a phone's full-size photo with room to spare.
 const UploadMax = 40 << 20
+
+// VideoMax is the most a video may be: what Instagram takes for a reel. It is kept as it is, and
+// not made smaller here: there is no encoder in this process.
+const VideoMax = 300 << 20
+
+// VideoTypes are the videos taken, by their Content-Type.
+var VideoTypes = []string{"video/mp4", "video/quicktime"}
+
+// ErrVideoTooLarge is a video over VideoMax.
+var ErrVideoTooLarge = fmt.Errorf("A video is at most %d MB.", VideoMax>>20)
 
 // pixelsMax refuses a picture whose size alone would take the process's memory to decode.
 const pixelsMax = 80_000_000
@@ -161,6 +173,54 @@ func write(path string, b []byte) error {
 	return nil
 }
 
+// AddVideo takes a video as it was uploaded, MP4 or QuickTime, streamed to disk rather than held:
+// its size as shown and its length read from the file, which says what it is whatever it was
+// sent as.
+func (l *Library) AddVideo(ctx context.Context, userID int64, body io.Reader) (store.Media, error) {
+	tmp, err := os.CreateTemp(l.dir, "upload-*.tmp")
+	if err != nil {
+		return store.Media{}, fmt.Errorf("keep the video: %w", err)
+	}
+	done := false
+	defer func() {
+		tmp.Close()
+		if !done {
+			os.Remove(tmp.Name())
+		}
+	}()
+	n, err := io.Copy(tmp, io.LimitReader(body, VideoMax+1))
+	if err != nil {
+		return store.Media{}, fmt.Errorf("read the video: %w", err)
+	}
+	if n > VideoMax {
+		return store.Media{}, ErrVideoTooLarge
+	}
+	v, err := probe(tmp, n)
+	if err != nil {
+		return store.Media{}, store.Invalid("That is not an MP4 or MOV video that can be read.")
+	}
+	m := store.Media{
+		ID: newID(), UserID: userID, Kind: store.MediaVideo, Mime: "video/mp4",
+		Width: v.width, Height: v.height, Bytes: n, DurationMs: v.durationMs,
+	}
+	if v.mov {
+		m.Mime = "video/quicktime"
+	}
+	if err := tmp.Close(); err != nil {
+		return store.Media{}, err
+	}
+	if err := os.Rename(tmp.Name(), filepath.Join(l.dir, m.File())); err != nil {
+		return store.Media{}, fmt.Errorf("keep the video: %w", err)
+	}
+	done = true
+	kept, err := l.store.AddMedia(ctx, m)
+	if err != nil {
+		os.Remove(filepath.Join(l.dir, m.File()))
+		return store.Media{}, err
+	}
+	return kept, nil
+}
+
 // Open is a picture's file, or a crop's, by its name.
 func (l *Library) Open(name string) (*os.File, error) {
 	if !namePattern.MatchString(name) {
@@ -205,7 +265,31 @@ func (l *Library) Crop(id string, width, height int) (string, error) {
 
 // Serve answers with a picture, or a crop, cached for good: a name is never given to another.
 func (l *Library) Serve(w http.ResponseWriter, r *http.Request, name string) {
-	f, err := l.Open(name)
+	l.ServeFile(w, r, name+".jpg")
+}
+
+// videoTypes are what a video's file is served as, by its extension.
+var videoTypes = map[string]string{".mp4": "video/mp4", ".mov": "video/quicktime"}
+
+// ServeFile is a picture, a crop or a video, by its file's name: to anybody with the address, and
+// in parts to whoever asks for a range, as Instagram and a browser playing a video do.
+func (l *Library) ServeFile(w http.ResponseWriter, r *http.Request, file string) {
+	ext := filepath.Ext(file)
+	name := strings.TrimSuffix(file, ext)
+	kind, video := videoTypes[ext]
+	var (
+		f   *os.File
+		err error
+	)
+	switch {
+	case ext == ".jpg":
+		f, err = l.Open(name)
+		kind = "image/jpeg"
+	case video && ValidID(name):
+		f, err = os.Open(filepath.Join(l.dir, file))
+	default:
+		err = os.ErrNotExist
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -216,7 +300,7 @@ func (l *Library) Serve(w http.ResponseWriter, r *http.Request, name string) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Robots-Tag", "noindex")
 	http.ServeContent(w, r, "", info.ModTime(), f)
@@ -238,7 +322,8 @@ func (l *Library) Sweep(ctx context.Context) (int, error) {
 			return n, err
 		}
 		crops, _ := filepath.Glob(filepath.Join(l.dir, id+"-*.jpg"))
-		for _, path := range append(crops, l.path(id)) {
+		files := append(crops, l.path(id), filepath.Join(l.dir, id+".mp4"), filepath.Join(l.dir, id+".mov"))
+		for _, path := range files {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return n, fmt.Errorf("delete a picture: %w", err)
 			}
