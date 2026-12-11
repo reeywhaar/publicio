@@ -5,13 +5,17 @@
 package mail
 
 import (
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -168,9 +172,10 @@ func mechanism(client *smtp.Client, relay Relay) (smtp.Auth, error) {
 	return nil, fmt.Errorf("that relay offers only %s, which this does not speak", offered)
 }
 
-// compose builds the message.
+// compose builds the message: the text as it is written, and beside it the same as HTML, where a
+// mail client makes the links clickable and keeps the paragraphs.
 //
-// By hand rather than with a library: it is a dozen headers and a quoted-printable body.
+// By hand rather than with a library: it is a dozen headers and two parts.
 // Addresses go through net/mail, because a display name needs quoting when it holds a comma and
 // encoding when it holds anything outside ASCII, and either done by hand produces a header that
 // parses as a different address than the one meant.
@@ -184,11 +189,66 @@ func compose(relay Relay, msg Message) []byte {
 	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", msg.Subject))
 	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	b.WriteString("Content-Transfer-Encoding: 8bit\r\n")
+	boundary := newBoundary()
+	fmt.Fprintf(&b, "Content-Type: multipart/alternative; boundary=%q\r\n", boundary)
 	b.WriteString("\r\n")
-	b.WriteString(strings.ReplaceAll(msg.Body, "\n", "\r\n"))
+	// The plainer first: a client shows the last part it can, and the richest it can is the HTML.
+	for _, part := range []struct{ kind, body string }{
+		{"text/plain", msg.Body},
+		{"text/html", htmlOf(msg.Body)},
+	} {
+		fmt.Fprintf(&b, "--%s\r\n", boundary)
+		fmt.Fprintf(&b, "Content-Type: %s; charset=utf-8\r\n", part.kind)
+		b.WriteString("Content-Transfer-Encoding: 8bit\r\n")
+		b.WriteString("\r\n")
+		b.WriteString(strings.ReplaceAll(strings.TrimRight(part.body, "\n"), "\n", "\r\n"))
+		b.WriteString("\r\n")
+	}
+	fmt.Fprintf(&b, "--%s--\r\n", boundary)
 	return []byte(b.String())
+}
+
+func newBoundary() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return "publicio-" + hex.EncodeToString(b)
+}
+
+// link is an address in a message's text. What ends a sentence after it, a full stop, a comma,
+// a closing bracket, is the sentence's and not the address's.
+var link = regexp.MustCompile(`https?://[^\s<>"]+[^\s<>".,;:!?)\]]`)
+
+// htmlOf is a message's text as HTML: its paragraphs, its lines, and its links made links.
+// Everything else is escaped, so nothing in a caption or a username is taken for markup.
+func htmlOf(text string) string {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; color: #1a1a1a;">`)
+	for _, para := range strings.Split(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")), "\n\n") {
+		if para = strings.Trim(para, "\n"); para == "" {
+			continue
+		}
+		lines := strings.Split(para, "\n")
+		for i, line := range lines {
+			lines[i] = linked(line)
+		}
+		b.WriteString("<p>" + strings.Join(lines, "<br>\n") + "</p>\n")
+	}
+	b.WriteString("</body></html>")
+	return b.String()
+}
+
+// linked is a line of text escaped, with each address in it a link to itself.
+func linked(line string) string {
+	var b strings.Builder
+	at := 0
+	for _, m := range link.FindAllStringIndex(line, -1) {
+		b.WriteString(html.EscapeString(line[at:m[0]]))
+		url := html.EscapeString(line[m[0]:m[1]])
+		b.WriteString(`<a href="` + url + `">` + url + `</a>`)
+		at = m[1]
+	}
+	b.WriteString(html.EscapeString(line[at:]))
+	return b.String()
 }
 
 // loginAuth is LOGIN, which net/smtp does not carry.

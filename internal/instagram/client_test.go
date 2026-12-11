@@ -103,3 +103,46 @@ func TestAnAccountKeepsItsIdInAStandInStartedAfresh(t *testing.T) {
 		t.Fatalf("two accounts share the id %s", other)
 	}
 }
+
+func TestEveryRequestGoesThroughProxioWhenOneIsSet(t *testing.T) {
+	ig := standin.New()
+	defer ig.Close()
+	px := standin.NewProxio("px_secret")
+	defer px.Close()
+	c := instagram.New(ig.Config(), "https://publicio.example.com/oauth/instagram/callback")
+
+	if err := c.TryProxy(context.Background(), px.URL, "px_secret"); err != nil {
+		t.Fatalf("a proxy that works: %v", err)
+	}
+	if err := c.TryProxy(context.Background(), px.URL, "px_wrong"); err == nil || !strings.Contains(err.Error(), "token") {
+		t.Fatalf("a token it does not take: %v", err)
+	}
+
+	if err := c.SetProxy(px.URL, "px_secret"); err != nil {
+		t.Fatal(err)
+	}
+	before := px.Relayed.Load()
+	tok, err := c.Exchange(context.Background(), standin.Username)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Accounts(context.Background(), tok.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	if n := px.Relayed.Load() - before; n < 3 {
+		t.Fatalf("%d requests went through the proxy", n)
+	}
+
+	px.Down.Store(true)
+	_, err = c.Profile(context.Background(), tok.AccessToken, standin.UserID)
+	var e *instagram.Error
+	if !errors.As(err, &e) || !e.Proxy || !e.Retryable() || e.TokenDead() || !strings.HasPrefix(err.Error(), "Proxy: ") {
+		t.Fatalf("the proxy unable to reach Instagram: %v", err)
+	}
+
+	c.ClearProxy()
+	relayed := px.Relayed.Load()
+	if _, err := c.Profile(context.Background(), tok.AccessToken, standin.UserID); err != nil || px.Relayed.Load() != relayed {
+		t.Fatalf("with no proxy: %v, relayed %d more", err, px.Relayed.Load()-relayed)
+	}
+}

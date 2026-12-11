@@ -936,3 +936,43 @@ func TestEachUserSeesOnlyTheirOwnAccountsAndPosts(t *testing.T) {
 		t.Fatalf("Ada's accounts after Bob connected: %v", list)
 	}
 }
+
+func TestAProxySetInSettingsCarriesEveryRequestToMeta(t *testing.T) {
+	s := newSite(t)
+	b := s.signedIn()
+	px := standin.NewProxio("px_secret")
+	t.Cleanup(px.Close)
+
+	if res := b.do("POST", "/api/settings/proxy/check", map[string]string{"url": px.URL, "token": "px_wrong"}); res.status != 502 || res.json(t)["code"] != CodeProxyFailed {
+		t.Fatalf("a token proxio does not take: %d %s", res.status, res.body)
+	}
+	if res := b.do("POST", "/api/settings/proxy/check", map[string]string{"url": px.URL, "token": "px_secret"}); res.status != 204 {
+		t.Fatalf("a proxy that works: %d %s", res.status, res.body)
+	}
+	if res := b.do("PUT", "/api/settings/proxy", map[string]string{"url": "not a url", "token": "px_secret"}); res.status != 400 {
+		t.Fatalf("an address that is not one: %d %s", res.status, res.body)
+	}
+	saved := b.do("PUT", "/api/settings/proxy", map[string]string{"url": px.URL + "/", "token": "px_secret"})
+	if saved.status != 200 || strings.Contains(saved.body, "px_secret") || saved.json(t)["tokenSet"] != true {
+		t.Fatalf("saved: %d %s", saved.status, saved.body)
+	}
+	// Saved again with the token left empty: the saved one stays.
+	if res := b.do("PUT", "/api/settings/proxy", map[string]string{"url": px.URL}); res.status != 200 {
+		t.Fatalf("saved without the token: %d %s", res.status, res.body)
+	}
+
+	if to := b.connect(); !strings.HasPrefix(to, "/accounts?connected=") {
+		t.Fatalf("connecting through the proxy: %s", to)
+	}
+	relayed := px.Relayed.Load()
+	if relayed < 2 {
+		t.Fatalf("%d requests went through the proxy", relayed)
+	}
+
+	if res := b.do("DELETE", "/api/settings/proxy", nil); res.status != 204 {
+		t.Fatalf("removed: %d %s", res.status, res.body)
+	}
+	if res := b.do("POST", "/api/accounts/1/check", nil); res.status != 200 || res.json(t)["ok"] != true || px.Relayed.Load() != relayed {
+		t.Fatalf("after removing it, checked through it: %d %s, %d more", res.status, res.body, px.Relayed.Load()-relayed)
+	}
+}

@@ -1,6 +1,10 @@
 package mail
 
 import (
+	"io"
+	"mime"
+	"mime/multipart"
+	netmail "net/mail"
 	"strings"
 	"testing"
 )
@@ -263,5 +267,44 @@ func TestACheckSaysTheCredentialsWereRejected(t *testing.T) {
 	err := Check(r)
 	if err == nil || !strings.Contains(err.Error(), "credentials were rejected") || !strings.Contains(err.Error(), "authentication failed") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAMessageGoesAsTextAndAsHTMLWithItsLinksClickable(t *testing.T) {
+	body := "Your post on @studio was published.\n\nCaption <b>not</b> markup & co.\nSecond line.\n\n" +
+		"Open it: https://publicio.example.com/posts/8qw4tz9k.\n"
+	raw := string(compose(Relay{FromAddress: "publicio@example.com"}, Message{To: "ada@example.com", Subject: "Hi", Body: body}))
+
+	msg, err := netmail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/alternative" {
+		t.Fatalf("content type: %q %v", kind, err)
+	}
+	parts := map[string]string{}
+	r := multipart.NewReader(msg.Body, params["boundary"])
+	for {
+		p, err := r.NextPart()
+		if err != nil {
+			break
+		}
+		kind, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		got, _ := io.ReadAll(p)
+		parts[kind] = string(got)
+	}
+	if !strings.Contains(parts["text/plain"], "Open it: https://publicio.example.com/posts/8qw4tz9k.") {
+		t.Fatalf("text: %q", parts["text/plain"])
+	}
+	page := parts["text/html"]
+	for _, want := range []string{
+		`<a href="https://publicio.example.com/posts/8qw4tz9k">https://publicio.example.com/posts/8qw4tz9k</a>.`,
+		"Caption &lt;b&gt;not&lt;/b&gt; markup &amp; co.<br>",
+		"<p>Your post on @studio was published.</p>",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("HTML lacks %q:\n%s", want, page)
+		}
 	}
 }

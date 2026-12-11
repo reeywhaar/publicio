@@ -152,3 +152,81 @@ func (s *Server) testRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// proxyBody is the proxy as the form sees it. The token never comes back out; the form is told
+// only whether there is one.
+type proxyBody struct {
+	Configured bool   `json:"configured"`
+	URL        string `json:"url"`
+	TokenSet   bool   `json:"tokenSet"`
+}
+
+type proxyRequest struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+// getProxy is the proxio server requests to Meta go through, if any. One for the instance.
+func (s *Server) getProxy(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Proxy(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if p == nil {
+		writeJSON(w, http.StatusOK, proxyBody{})
+		return
+	}
+	writeJSON(w, http.StatusOK, proxyBody{Configured: true, URL: p.URL, TokenSet: p.Token != ""})
+}
+
+// putProxy saves the proxy, and every request to Meta goes through it from now on. An empty token
+// keeps the saved one.
+func (s *Server) putProxy(w http.ResponseWriter, r *http.Request) {
+	var req proxyRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, err := s.store.SetProxy(r.Context(), store.Proxy{URL: req.URL, Token: req.Token})
+	if err == nil {
+		err = s.ig.SetProxy(p.URL, p.Token)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.log.Info("proxy set", "proxy", p.URL, "by", callerOf(r).user.ID)
+	s.getProxy(w, r)
+}
+
+// deleteProxy forgets the proxy: requests to Meta go out directly again.
+func (s *Server) deleteProxy(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteProxy(r.Context()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.ig.ClearProxy()
+	s.log.Info("proxy forgotten", "by", callerOf(r).user.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkProxy sends one request to the Graph API through the proxy in the form, saved or not: 204
+// when it got there, and a 502 with the proxy's words when not. An empty token is the saved one.
+func (s *Server) checkProxy(w http.ResponseWriter, r *http.Request) {
+	var req proxyRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, err := s.store.CompleteProxy(r.Context(), store.Proxy{URL: req.URL, Token: req.Token})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err := s.ig.TryProxy(r.Context(), p.URL, p.Token); err != nil {
+		s.log.Info("proxy checked, and failed", "proxy", p.URL, "why", err.Error())
+		refuse(w, http.StatusBadGateway, CodeProxyFailed, err.Error())
+		return
+	}
+	s.log.Info("proxy checked", "proxy", p.URL)
+	w.WriteHeader(http.StatusNoContent)
+}

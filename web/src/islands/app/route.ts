@@ -7,7 +7,8 @@ import { useMemo, useSyncExternalStore } from "react";
  */
 export type Tab = "queue" | "drafts" | "published" | "failed";
 
-export const tabs: Tab[] = ["queue", "drafts", "published", "failed"];
+/** In the order a post goes through them: written, queued, then out or not. */
+export const tabs: Tab[] = ["drafts", "queue", "published", "failed"];
 
 /** The post open in the editor: one by id, a new one, or none. */
 export type Open = string | "new" | null;

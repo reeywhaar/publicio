@@ -8,6 +8,8 @@ package instagram
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"publicio/internal/app"
@@ -31,10 +34,105 @@ type Client struct {
 	// RedirectURI is where Meta sends a browser back to, as the configuration names it.
 	RedirectURI string
 	http        *http.Client
+	// proxy is the proxio server every request goes through, or nil for none: set and cleared
+	// while the process runs, from the instance's settings.
+	proxy atomic.Pointer[proxio]
 }
 
 func New(cfg config.Instagram, redirectURI string) *Client {
-	return &Client{cfg: cfg, RedirectURI: redirectURI, http: &http.Client{Timeout: timeout}}
+	c := &Client{cfg: cfg, RedirectURI: redirectURI}
+	c.http = &http.Client{Timeout: timeout, Transport: viaProxy{c: c, next: http.DefaultTransport}}
+	return c
+}
+
+// proxio is a proxio server: https://github.com/reeywhaar/proxio. A request goes to its /proxy
+// with the address it was for, and comes back as that address answered.
+type proxio struct {
+	base *url.URL
+	// key is sha256 of the token, which is all a nonced token is made from.
+	key string
+}
+
+// SetProxy sends every request through a proxio server from now on, with a token it issued.
+func (c *Client) SetProxy(rawURL, token string) error {
+	p, err := newProxio(rawURL, token)
+	if err == nil {
+		c.proxy.Store(p)
+	}
+	return err
+}
+
+// ClearProxy sends requests directly again.
+func (c *Client) ClearProxy() { c.proxy.Store(nil) }
+
+func newProxio(rawURL, token string) (*proxio, error) {
+	u, err := url.Parse(strings.TrimSuffix(rawURL, "/"))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return nil, fmt.Errorf("the proxy's address is not a URL: %q", rawURL)
+	}
+	sum := sha256.Sum256([]byte(token))
+	return &proxio{base: u, key: hex.EncodeToString(sum[:])}, nil
+}
+
+// nonced proves the token without sending it, as proxio takes it: pxc_<unix seconds>.<id>.<hash>,
+// useless five minutes later, so a URL written into a log holds no credential.
+func (p *proxio) nonced(now time.Time) string {
+	ts := strconv.FormatInt(now.Unix(), 10)
+	id := p.key[:8]
+	sum := sha256.Sum256([]byte(ts + "." + id + "." + p.key))
+	return "pxc_" + ts + "." + id + "." + hex.EncodeToString(sum[:])
+}
+
+// via is a request as proxio is sent it: the same method, headers and body, to its /proxy, with
+// the address it was for. hide=1, so the target is not told this server's address.
+func (p *proxio) via(req *http.Request) *http.Request {
+	out := req.Clone(req.Context())
+	u := *p.base
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/proxy"
+	u.RawQuery = url.Values{"token": {p.nonced(time.Now())}, "url": {req.URL.String()}, "hide": {"1"}}.Encode()
+	out.URL = &u
+	out.Host = u.Host
+	return out
+}
+
+// viaProxy sends a request through the client's proxy when it has one, and directly when not.
+type viaProxy struct {
+	c    *Client
+	next http.RoundTripper
+}
+
+func (v viaProxy) RoundTrip(req *http.Request) (*http.Response, error) {
+	if p := v.c.proxy.Load(); p != nil {
+		req = p.via(req)
+	}
+	return v.next.RoundTrip(req)
+}
+
+// TryProxy sends one request to the Graph API through a proxio server, saved or not, and says
+// whether it got there: anything the Graph API answers, a refusal included, is a proxy that works.
+func (c *Client) TryProxy(ctx context.Context, rawURL, token string) error {
+	p, err := newProxio(rawURL, token)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.GraphURL+"/"+app.GraphVersion+"/me", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultTransport.RoundTrip(p.via(req))
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return &Error{Proxy: true, Transient: true, Message: "it did not answer: " + err.Error()}
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.Header.Get("X-Proxio-Error") != "" {
+		return proxyRefusal(resp.StatusCode, body)
+	}
+	return nil
 }
 
 // Configured reports whether there is an app to connect accounts through.
@@ -56,7 +154,7 @@ func (c *Client) AuthorizeURL(state string) string {
 	return c.cfg.AuthorizeURL + "?" + q.Encode()
 }
 
-// Error is Instagram's refusal, in its words.
+// Error is Instagram's refusal, in its words, or the proxy's, which says it could not get there.
 type Error struct {
 	Status    int
 	Code      int
@@ -66,9 +164,14 @@ type Error struct {
 	UserTitle string
 	UserMsg   string
 	Transient bool
+	// Proxy is whether it is the proxy's: Instagram said nothing.
+	Proxy bool
 }
 
 func (e *Error) Error() string {
+	if e.Proxy {
+		return "Proxy: " + e.Message
+	}
 	msg := e.Message
 	if e.UserMsg != "" {
 		msg = e.UserMsg
@@ -400,12 +503,15 @@ func (c *Client) do(req *http.Request, out any) error {
 		if req.Context().Err() != nil {
 			return req.Context().Err()
 		}
-		return &Error{Transient: true, Message: "it did not answer: " + err.Error()}
+		return &Error{Transient: true, Proxy: c.proxy.Load() != nil, Message: "it did not answer: " + err.Error()}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return &Error{Transient: true, Message: "its answer could not be read: " + err.Error()}
+	}
+	if resp.Header.Get("X-Proxio-Error") != "" {
+		return proxyRefusal(resp.StatusCode, body)
 	}
 	if resp.StatusCode >= 300 {
 		return refusal(resp.StatusCode, body)
@@ -414,6 +520,22 @@ func (c *Client) do(req *http.Request, out any) error {
 		return fmt.Errorf("Instagram answered with something that is not the JSON expected: %w", err)
 	}
 	return nil
+}
+
+// proxyRefusal is proxio failing a request, in its words: it could not reach Instagram, or would
+// not take the token. One it could not reach may get through later.
+func proxyRefusal(status int, body []byte) error {
+	var out struct {
+		Error string `json:"error"`
+	}
+	msg := fmt.Sprintf("it answered %d %s", status, http.StatusText(status))
+	if json.Unmarshal(body, &out) == nil && out.Error != "" {
+		msg = out.Error
+	}
+	if status == http.StatusUnauthorized {
+		msg = "it does not take the token (" + msg + "). Check it in Settings."
+	}
+	return &Error{Proxy: true, Status: status, Message: msg, Transient: status >= 500}
 }
 
 // refusal reads either shape a refusal comes in: the Graph API's error object, and a flat one

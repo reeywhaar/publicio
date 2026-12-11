@@ -30,6 +30,7 @@ var all = []Migration{
 	postExtras,
 	postVersion,
 	accountOwners,
+	proxy,
 }
 
 // exec runs a statement block as one migration.

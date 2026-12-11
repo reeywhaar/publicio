@@ -58,6 +58,12 @@ export type Relay = {
   fromName: string;
 };
 
+/** The proxio server requests to Meta go through. The token never comes back out. */
+export type Proxy = { configured: boolean; url: string; tokenSet: boolean };
+
+/** A proxy as the form saves it: an empty token keeps the saved one. */
+export type ProxyInput = { url: string; token: string };
+
 export type RelayInput = {
   host: string;
   port: number;

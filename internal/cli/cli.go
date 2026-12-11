@@ -103,6 +103,16 @@ func serve() error {
 	base := cfg.PublicURL.String()
 	mailer := notify.New(st, log, base)
 	ig := instagram.New(cfg.Instagram, base+"/oauth/instagram/callback")
+	// Saved under Settings, for an instance where Meta is not reachable directly.
+	if p, err := st.Proxy(ctx); err != nil {
+		return err
+	} else if p != nil {
+		if err := ig.SetProxy(p.URL, p.Token); err != nil {
+			log.Warn("the saved proxy is not used", "error", err.Error())
+		} else {
+			log.Info("requests to Meta go through a proxy", "proxy", p.URL)
+		}
+	}
 	publisher := publish.New(st, ig, lib, mailer, base, log)
 	srv := &http.Server{
 		Addr:              app.ListenAddr,

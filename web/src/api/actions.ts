@@ -13,6 +13,8 @@ import type {
   PostList,
   Relay,
   RelayInput,
+  Proxy,
+  ProxyInput,
   Scope,
   SessionInfo,
   Token,
@@ -114,6 +116,17 @@ export const postAuthAgentAccess = (body: { scope: Scope }) =>
   );
 
 export const getSettingsRelay = () => request<Relay>("/api/settings/relay");
+
+export const getSettingsProxy = () => request<Proxy>("/api/settings/proxy");
+
+export const putSettingsProxy = (body: ProxyInput) =>
+  request<Proxy>("/api/settings/proxy", { method: "PUT", body });
+
+export const deleteSettingsProxy = () =>
+  request<void>("/api/settings/proxy", { method: "DELETE" });
+
+export const postSettingsProxyCheck = (body: ProxyInput) =>
+  request<void>("/api/settings/proxy/check", { method: "POST", body });
 
 export const putSettingsRelay = (body: RelayInput) =>
   request<Relay>("/api/settings/relay", { method: "PUT", body });

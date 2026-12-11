@@ -5,6 +5,7 @@ export const qk = {
   users: ["users"] as const,
   tokens: ["tokens"] as const,
   relay: ["relay"] as const,
+  proxy: ["proxy"] as const,
   platforms: ["platforms"] as const,
   accounts: ["accounts"] as const,
   /** Every list of posts, for a change to one to make stale by prefix. */

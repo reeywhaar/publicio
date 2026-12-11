@@ -195,3 +195,11 @@ fromAddress, fromName}`; the password never comes back. `PUT` the same with `pas
 empty, keeps the stored one. `DELETE` forgets it. `POST /api/settings/relay/check` tries the
 form's settings as far as signing in; `POST /api/settings/relay/test` `{to}` sends a message
 through the saved relay. Either refused is `502 relay_failed` with the relay's words.
+
+### The proxy
+
+`GET /api/settings/proxy` — `{configured, url, tokenSet}`; the token never comes back. `PUT`
+`{url, token}` saves it, and every request to Meta goes through it from then on; an empty token
+keeps the saved one. `DELETE` removes it. `POST /api/settings/proxy/check` `{url, token}` sends
+one request to the Graph API through it, saved or not: `204`, or `502 proxy_failed` with proxio's
+words.

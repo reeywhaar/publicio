@@ -71,6 +71,18 @@ sign-in shared: publicio keeps it with each. The Graph API is graph.facebook.com
 
 A Facebook Page, when publicio publishes to Facebook, is a platform of its own, beside this one.
 
+## Through a proxy, where Instagram is blocked
+
+Under **Settings → Proxy**, publicio can send every request to Meta through a
+[proxio](https://github.com/reeywhaar/proxio) server somewhere Instagram is reachable: give its
+address and a token made there with `proxio token create publicio`, and **Check** before saving.
+It is one setting for the whole instance.
+
+Each request goes to proxio's `/proxy` with a nonced token, made fresh each time and useless five
+minutes later, so no log on the way keeps a working credential, and with `hide=1`, so Meta is not
+told this server's address. Only publicio's own requests go through it: the browser still signs in
+at facebook.com directly, and Instagram still fetches pictures from `PUBLICIO_PUBLIC_URL`.
+
 ## Instagram fetches the pictures from publicio
 
 The API takes a picture's address, never its bytes: Instagram fetches it while it makes the post.

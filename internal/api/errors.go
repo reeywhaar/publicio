@@ -20,6 +20,7 @@ const (
 	CodeBodyTooLarge         = "body_too_large"
 	CodeRateLimited          = "rate_limited"
 	CodeRelayFailed          = "relay_failed"
+	CodeProxyFailed          = "proxy_failed"
 	CodeNotPublishable       = "not_publishable"
 	CodeInstagramFailed      = "instagram_failed"
 	CodeInternal             = "internal"

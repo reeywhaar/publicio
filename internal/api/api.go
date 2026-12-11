@@ -131,6 +131,10 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, lib *m
 	s.mux.Handle("DELETE /api/settings/relay", s.requireSession(s.deleteRelay))
 	s.mux.Handle("POST /api/settings/relay/test", s.requireSession(s.testRelay))
 	s.mux.Handle("POST /api/settings/relay/check", s.requireSession(s.checkRelay))
+	s.mux.Handle("GET /api/settings/proxy", s.requireSession(s.getProxy))
+	s.mux.Handle("PUT /api/settings/proxy", s.requireSession(s.putProxy))
+	s.mux.Handle("DELETE /api/settings/proxy", s.requireSession(s.deleteProxy))
+	s.mux.Handle("POST /api/settings/proxy/check", s.requireSession(s.checkProxy))
 
 	// Connecting an account is a browser's: Instagram's sign-in is a page somebody uses.
 	s.mux.Handle("GET /oauth/instagram/start", s.navigation(s.connectStart))
