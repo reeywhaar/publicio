@@ -139,7 +139,6 @@ func New(cfg *config.Config, log *slog.Logger, st *store.Store, spa *SPA, lib *m
 	// Connecting an account is a browser's: Instagram's sign-in is a page somebody uses.
 	s.mux.Handle("GET /oauth/instagram/start", s.navigation(s.connectStart))
 	s.mux.Handle("GET /oauth/instagram/callback", s.navigation(s.connectBack))
-	s.mux.Handle("POST /api/accounts/{id}/disconnect", s.requireSession(s.disconnect))
 	s.mux.Handle("POST /api/accounts/{id}/check", s.requireSession(s.checkAccount))
 	s.mux.Handle("DELETE /api/accounts/{id}", s.requireSession(s.removeAccount))
 

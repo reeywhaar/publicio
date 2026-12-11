@@ -1095,8 +1095,7 @@
                 "enum": [
                   "connected",
                   "expired",
-                  "broken",
-                  "disconnected"
+                  "broken"
                 ],
                 "description": "Only a connected account is published to; the rest are connected again in the interface"
               },

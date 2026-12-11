@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Token } from "@app/api/types";
@@ -48,7 +48,7 @@ describe("API tokens", () => {
       secret: "pio_a1b2c3d4e5f60718_secret",
     });
     mount(<Tokens />);
-    fireEvent.click(await screen.findByRole("button", { name: "New token…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New token" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: " ci " },
     });
@@ -95,7 +95,8 @@ describe("API tokens", () => {
     mount(<Tokens />);
     fireEvent.click(await screen.findByRole("button", { name: "Revoke…" }));
     expect(deleteAuthTokensById).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
     await waitFor(() =>
       expect(deleteAuthTokensById).toHaveBeenCalledWith(agent.id),
     );

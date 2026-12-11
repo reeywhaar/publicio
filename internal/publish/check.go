@@ -58,7 +58,7 @@ func (p *Publisher) Check(ctx context.Context, a store.Account, by int64) Check 
 	}()
 
 	if a.AccessToken == "" {
-		step("Token", fmt.Errorf("the account is disconnected: connect it again"), "")
+		step("Token", fmt.Errorf("the account is not connected: connect it again"), "")
 		return c
 	}
 	token, user := a.AccessToken, a.ExternalID

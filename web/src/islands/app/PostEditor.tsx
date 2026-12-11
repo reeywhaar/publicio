@@ -32,6 +32,7 @@ import type {
 } from "@app/api/types";
 import { Button } from "@app/components/Button";
 import { CheckDialog } from "@app/components/CheckDialog";
+import { DateTimeField } from "@app/components/DateTimeField";
 import { useConfirm } from "@app/components/Confirm";
 import { CopyButton } from "@app/components/CopyButton";
 import { Dialog } from "@app/components/Dialog";
@@ -430,6 +431,8 @@ function Editor({
   };
 
   const atMoment = fromLocalInput(at);
+  // One word for a time: the time is in the field above, and a label carrying it changed width,
+  // and moved the buttons beside it, as the day did.
   const label =
     when === "draft"
       ? "Save draft"
@@ -437,9 +440,7 @@ function Editor({
         ? post?.status === "failed"
           ? "Try again now"
           : "Publish now"
-        : atMoment
-          ? `Schedule for ${whenWords(atMoment)}`
-          : "Schedule";
+        : "Schedule";
 
   return (
     <Dialog
@@ -636,7 +637,7 @@ function Editor({
         </label>
 
         <Group label="When">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             <Segmented<When>
               label="When"
               value={when}
@@ -651,13 +652,12 @@ function Editor({
               ]}
             />
             {when === "later" ? (
-              <TextField
-                type="datetime-local"
-                aria-label="Publish at"
+              <DateTimeField
+                label="Publish at"
                 value={at}
-                onChange={(e) => {
+                onChange={(v) => {
                   touch();
-                  setAt(e.target.value);
+                  setAt(v);
                 }}
               />
             ) : null}
@@ -1039,7 +1039,7 @@ function Pictures({
               disabled={pics.length >= max}
               onClick={() => picker.current?.click()}
             >
-              {pics.length ? "Add more pictures…" : "Add pictures…"}
+              {pics.length ? "Add more pictures" : "Add pictures"}
             </Button>
             <span className="text-xs text-muted">or drop or paste them</span>
           </div>
@@ -1371,7 +1371,7 @@ function PostView({
             <TagLink key={t} tag={t} href={paths.posts(tab, null, t)} />
           ))}
           <Button onClick={() => setTagging(true)}>
-            {post.tags.length ? "Change tags…" : "Add tags…"}
+            {post.tags.length ? "Change tags" : "Add tags"}
           </Button>
         </div>
         {tagging ? (

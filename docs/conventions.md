@@ -103,8 +103,10 @@ the change.
 at once; a refusal leaves everything as it was typed, with the server's sentence. Leaving the
 post editor with changes in it asks first.
 
-A delete, a disconnect or a sign-out elsewhere asks first, in the application's own dialog. A
-command whose label ends in "…" opens a dialog; one without acts on the press.
+A delete or a sign-out elsewhere asks first, in the application's own dialog. A button whose
+label ends in "…" asks for confirmation before it acts: Remove…, Revoke…, Delete…. One that opens
+a dialog to do something (New token, Edit, Set up) or acts at once has no "…". "…" after a word
+that is not a button says something is in progress: Saving…, Checking….
 
 ## TypeScript
 

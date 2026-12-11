@@ -89,7 +89,7 @@ export function You() {
               <>
                 {relay ? (
                   <Button onClick={() => setOpen("email")}>
-                    {user?.email ? "Change…" : "Add…"}
+                    {user?.email ? "Change" : "Add"}
                   </Button>
                 ) : null}
                 {user?.email ? (
@@ -121,7 +121,7 @@ export function You() {
           <Row
             label="Mail me about"
             value={mailedAbout(user.notify)}
-            actions={<Button onClick={() => setOpen("notify")}>Change…</Button>}
+            actions={<Button onClick={() => setOpen("notify")}>Change</Button>}
           />
         ) : null}
         <Row
@@ -135,7 +135,7 @@ export function You() {
               ••••••••••
             </span>
           }
-          actions={<Button onClick={() => setOpen("password")}>Change…</Button>}
+          actions={<Button onClick={() => setOpen("password")}>Change</Button>}
         />
       </ul>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -177,11 +177,11 @@ function Row({
 }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-(--h-padding) py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <span className="caps text-[0.625rem] text-muted">{label}</span>
         <span className="text-sm break-words">{value}</span>
       </div>
-      {actions ? <div className="flex gap-2">{actions}</div> : null}
+      {actions ? <div className="ml-auto flex gap-2">{actions}</div> : null}
     </li>
   );
 }
@@ -340,7 +340,7 @@ function SessionRow({ session: s }: { session: SessionInfo }) {
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-(--h-padding) py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-medium">{device}</span>
           {s.current ? (
@@ -364,6 +364,7 @@ function SessionRow({ session: s }: { session: SessionInfo }) {
         {error ? <p className="text-sm text-accent">{error}</p> : null}
       </div>
       <Button
+        className="ml-auto"
         disabled={end.isPending}
         onClick={async () => {
           setError("");

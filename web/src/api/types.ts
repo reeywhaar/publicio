@@ -92,7 +92,7 @@ export type Token = {
 
 export type Person = { id: number; username: string } | null;
 
-export type AccountState = "connected" | "expired" | "broken" | "disconnected";
+export type AccountState = "connected" | "expired" | "broken";
 
 export type Account = {
   id: number;

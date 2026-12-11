@@ -146,9 +146,6 @@ export const getPlatforms = () =>
 export const getAccounts = () =>
   request<{ accounts: Account[] }>("/api/accounts");
 
-export const postAccountsDisconnect = (id: number) =>
-  request<void>(`/api/accounts/${id}/disconnect`, { method: "POST" });
-
 /** Tries everything publishing to an account takes, short of publishing: up to half a minute. */
 export const postAccountsCheck = (id: number) =>
   request<Check>(`/api/accounts/${id}/check`, { method: "POST" });

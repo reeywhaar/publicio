@@ -6,7 +6,6 @@ import {
   getAccounts,
   getAuthMe,
   postAccountsCheck,
-  postAccountsDisconnect,
 } from "@app/api/actions";
 import { qk } from "@app/api/keys";
 import { messageOf } from "@app/api/transport";
@@ -15,6 +14,8 @@ import { Button } from "@app/components/Button";
 import { CheckDialog } from "@app/components/CheckDialog";
 import { useConfirm } from "@app/components/Confirm";
 import { DummyRows } from "@app/components/Dummy";
+import { MoreIcon } from "@app/components/icons/Icon";
+import { Menu } from "@app/components/Menu";
 import { Frame } from "@app/components/Frame";
 import { Panel } from "@app/components/Panel";
 import { ago, dateTime, until } from "@app/format";
@@ -65,14 +66,14 @@ export function Accounts() {
               {flash.text}
             </p>
           ) : null}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-start gap-3">
             <p className="max-w-3xl flex-1 text-sm text-muted">
               Business or creator Instagram accounts to post to. You can connect
               several at once.
             </p>
             <Button
               variant="solid"
-              className="ml-auto"
+              className="ml-auto shrink-0"
               disabled={!configured}
               onClick={() => leaveFor(connectPath)}
             >
@@ -82,19 +83,19 @@ export function Accounts() {
           {!configured ? (
             <p className="text-sm text-warn">
               Instagram isn't set up. Set{" "}
-              <code className="font-mono text-xs">
+              <code className="font-mono text-xs whitespace-nowrap">
                 PUBLICIO_INSTAGRAM_APP_ID
               </code>
               ,{" "}
-              <code className="font-mono text-xs">
+              <code className="font-mono text-xs whitespace-nowrap">
                 PUBLICIO_INSTAGRAM_APP_SECRET
               </code>{" "}
               and{" "}
-              <code className="font-mono text-xs">
+              <code className="font-mono text-xs whitespace-nowrap">
                 PUBLICIO_INSTAGRAM_CONFIG_ID
               </code>{" "}
               (see docs/instagram.md) and use{" "}
-              <code className="font-mono text-xs">
+              <code className="font-mono text-xs break-all">
                 {me.data?.publicUrl}/oauth/instagram/callback
               </code>{" "}
               as the redirect URL.
@@ -115,11 +116,11 @@ export function Accounts() {
   );
 }
 
-const stateWords: Record<Account["state"], string> = {
-  connected: "connected",
+/** What is wrong with an account that cannot be posted to; nothing is said of one that can. */
+const trouble: Record<Account["state"], string> = {
+  connected: "",
   expired: "token expired",
   broken: "needs reconnecting",
-  disconnected: "disconnected",
 };
 
 function AccountRow({ account: a }: { account: Account }) {
@@ -130,11 +131,6 @@ function AccountRow({ account: a }: { account: Account }) {
     client.invalidateQueries({ queryKey: qk.accounts });
     client.invalidateQueries({ queryKey: qk.posts });
   };
-  const disconnect = useMutation({
-    mutationFn: () => postAccountsDisconnect(a.id),
-    onSuccess: done,
-    onError: (err) => setError(messageOf(err)),
-  });
   const remove = useMutation({
     mutationFn: () => deleteAccountsById(a.id),
     onSuccess: done,
@@ -148,6 +144,45 @@ function AccountRow({ account: a }: { account: Account }) {
   });
   const ok = a.state === "connected";
 
+  const askRemove = async () => {
+    setError("");
+    if (
+      await confirm({
+        title: `Remove @${a.username}?`,
+        message:
+          "Deletes the account and all its posts from publicio, including drafts and scheduled posts. Posts already on Instagram stay there.",
+        confirm: "Remove",
+        danger: true,
+      })
+    ) {
+      remove.mutate();
+    }
+  };
+  // The same few, as buttons where there is room and in a menu where there is not.
+  const actions: {
+    label: string;
+    run: () => void;
+    disabled?: boolean;
+    danger?: boolean;
+  }[] = [
+    ...(!ok
+      ? [{ label: "Connect again", run: () => leaveFor(connectPath) }]
+      : []),
+    {
+      label: "Check",
+      run: () => {
+        setChecking(true);
+        check.mutate();
+      },
+    },
+    {
+      label: "Remove…",
+      run: () => void askRemove(),
+      disabled: remove.isPending,
+      danger: true,
+    },
+  ];
+
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-(--h-padding) py-3">
       <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-fill text-sm font-semibold text-muted">
@@ -157,13 +192,13 @@ function AccountRow({ account: a }: { account: Account }) {
           a.username.slice(0, 1).toUpperCase()
         )}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:basis-56">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-sm font-medium">@{a.username}</span>
           {a.name ? <span className="text-sm text-muted">{a.name}</span> : null}
-          <span className={`text-xs ${ok ? "text-good" : "text-warn"}`}>
-            {stateWords[a.state]}
-          </span>
+          {ok ? null : (
+            <span className="text-xs text-warn">{trouble[a.state]}</span>
+          )}
         </div>
         <p className="text-xs text-muted">
           Instagram
@@ -183,61 +218,44 @@ function AccountRow({ account: a }: { account: Account }) {
         {a.problem ? <p className="text-xs text-warn">{a.problem}</p> : null}
         {error ? <p className="text-xs text-accent">{error}</p> : null}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {!ok ? (
-          <Button onClick={() => leaveFor(connectPath)}>Connect again</Button>
-        ) : null}
-        {a.state !== "disconnected" ? (
-          <Button
-            onClick={() => {
-              setChecking(true);
-              check.mutate();
-            }}
-          >
-            Check
-          </Button>
-        ) : null}
-        {a.state !== "disconnected" ? (
-          <Button
-            disabled={disconnect.isPending}
-            onClick={async () => {
-              setError("");
-              if (
-                await confirm({
-                  title: `Disconnect @${a.username}?`,
-                  message:
-                    "Its posts stay. Scheduled posts will fail unless you reconnect it.",
-                  confirm: "Disconnect",
-                  danger: true,
-                })
-              ) {
-                disconnect.mutate();
-              }
-            }}
-          >
-            Disconnect…
-          </Button>
-        ) : null}
-        <Button
-          variant="danger"
-          disabled={remove.isPending}
-          onClick={async () => {
-            setError("");
-            if (
-              await confirm({
-                title: `Remove @${a.username}?`,
-                message:
-                  "Deletes the account and all its posts from publicio, including drafts and scheduled posts. Posts already on Instagram stay there.",
-                confirm: "Remove",
-                danger: true,
-              })
-            ) {
-              remove.mutate();
-            }
-          }}
+      {/* On a phone, one line: the account, and what can be done with it behind dots. */}
+      <div className="shrink-0 sm:hidden">
+        <Menu
+          label={`Actions for @${a.username}`}
+          width="w-48"
+          trigger={() => <MoreIcon />}
         >
-          Remove…
-        </Button>
+          {(close) => (
+            <div className="flex flex-col p-1 text-sm">
+              {actions.map((x) => (
+                <button
+                  key={x.label}
+                  type="button"
+                  disabled={x.disabled}
+                  onClick={() => {
+                    close();
+                    x.run();
+                  }}
+                  className={`rounded-md px-3 py-2 text-left hover:bg-fill disabled:opacity-50 ${x.danger ? "text-accent" : ""}`}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </Menu>
+      </div>
+      <div className="ml-auto hidden flex-wrap gap-2 sm:flex">
+        {actions.map((x) => (
+          <Button
+            key={x.label}
+            variant={x.danger ? "danger" : undefined}
+            disabled={x.disabled}
+            onClick={x.run}
+          >
+            {x.label}
+          </Button>
+        ))}
       </div>
       {checking ? (
         <CheckDialog

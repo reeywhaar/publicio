@@ -334,8 +334,6 @@ func pictures(post store.Post) []instagram.Picture {
 
 func stateWords(a store.Account, now time.Time) string {
 	switch a.State(now) {
-	case store.AccountDisconnected:
-		return "disconnected"
 	case store.AccountExpired:
 		return "connected with a token that has expired"
 	case store.AccountBroken:

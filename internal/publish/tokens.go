@@ -41,9 +41,11 @@ func (p *Publisher) KeepTokens(ctx context.Context) {
 func (p *Publisher) keep(ctx context.Context, a store.Account) {
 	now := p.store.Now()
 	log := p.log.With("account", a.ID)
-	switch a.State(now) {
-	case store.AccountDisconnected:
+	// One disconnected when that was still something to do: its user chose it, and is not mailed.
+	if a.AccessToken == "" {
 		return
+	}
+	switch a.State(now) {
 	case store.AccountBroken:
 		p.warn(ctx, a, a.Problem)
 		return

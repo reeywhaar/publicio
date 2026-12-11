@@ -91,22 +91,6 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"account": out})
 }
 
-// disconnect forgets an account's token. Its posts stay, and those queued fail at their time
-// unless it is connected again first.
-func (s *Server) disconnect(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	a, err := s.store.Disconnect(r.Context(), me(r), id)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.log.Info("account disconnected", "account", a.ID, "by", callerOf(r).user.ID)
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // checkAccount tries everything publishing to an account takes but publishing, and says how each
 // step went. It takes as long as Instagram does, up to half a minute.
 func (s *Server) checkAccount(w http.ResponseWriter, r *http.Request) {

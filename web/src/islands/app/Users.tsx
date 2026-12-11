@@ -36,17 +36,17 @@ export function Users() {
   return (
     <Panel title="Users" state={users} dummy={<DummyRows count={2} />}>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-start gap-3">
           <p className="max-w-3xl flex-1 text-sm text-muted">
             Each user connects their own Instagram accounts and sees only their
             own posts.
           </p>
           <Button
-            className="ml-auto"
+            className="ml-auto shrink-0"
             disabled={invite.isPending}
             onClick={() => invite.mutate()}
           >
-            Invite somebody…
+            Invite somebody
           </Button>
         </div>
         {invite.error ? (
@@ -95,7 +95,7 @@ function UserRow({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-(--h-padding) py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-sm font-medium break-all">{u.username}</span>
           {self ? (
@@ -105,7 +105,7 @@ function UserRow({
         <p className="text-xs text-muted">{u.email || "no email"}</p>
         {error ? <p className="text-sm text-accent">{error}</p> : null}
       </div>
-      <div className="flex gap-2">
+      <div className="ml-auto flex gap-2">
         {self ? null : (
           <Button
             disabled={reset.isPending}

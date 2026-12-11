@@ -88,7 +88,7 @@ describe("agent access", () => {
     mount(<AgentAccessMenu />);
     await open();
     expect(await screen.findByText("No agents have access.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "New link…" }));
+    fireEvent.click(screen.getByRole("button", { name: "New link" }));
     fireEvent.click(await screen.findByRole("button", { name: "Make link" }));
     await waitFor(() =>
       expect(postAuthAgentAccess).toHaveBeenCalledWith({ scope: "write" }),

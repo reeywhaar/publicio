@@ -130,7 +130,7 @@ function AgentList({
       ) : null}
       <div className="flex items-center gap-2 p-2">
         <Button variant="solid" onClick={onNew}>
-          New link…
+          New link
         </Button>
         <span className="flex-1" />
         <Link

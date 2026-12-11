@@ -54,7 +54,7 @@ describe("you", () => {
     const row = (
       await screen.findByText("Post published, post failed to publish")
     ).closest("li")!;
-    fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Change" }));
     fireEvent.click(
       screen.getByRole("checkbox", {
         name: "Account connection issues",
@@ -79,7 +79,7 @@ describe("you", () => {
     const row = (
       await screen.findByText("Post published, post failed to publish")
     ).closest("li")!;
-    fireEvent.click(within(row).getByRole("button", { name: "Change…" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Change" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Something went wrong here.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
@@ -90,6 +90,6 @@ describe("you", () => {
     mount(<You />);
     expect(await screen.findByText(/Needed for password resets/)).toBeTruthy();
     expect(screen.queryByText("Mail me about")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
   });
 });

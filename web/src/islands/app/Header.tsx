@@ -18,7 +18,7 @@ const link =
 export function Header({ route }: { route: Route }) {
   const accounts = useQuery({ queryKey: qk.accounts, queryFn: getAccounts });
   const needy = (accounts.data?.accounts ?? []).filter(
-    (a) => a.state !== "connected" && a.state !== "disconnected",
+    (a) => a.state !== "connected",
   ).length;
 
   return (

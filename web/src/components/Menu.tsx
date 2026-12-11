@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 /**
  * A button that opens a panel under it, at its right edge: a short list, and what can be done
@@ -8,6 +14,7 @@ export function Menu({
   trigger,
   label,
   children,
+  width = "w-[min(24rem,calc(100vw-1rem))]",
 }: {
   /** The button's look and contents, given whether the panel is open. */
   trigger: (open: boolean) => ReactNode;
@@ -15,9 +22,23 @@ export function Menu({
   label: string;
   /** What is in it, given a way to close it. */
   children: (close: () => void) => ReactNode;
+  /** The panel's width: wide for content, narrow for a list of actions. */
+  width?: string;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // How far right the panel is moved to stay on screen: hung from its button's right edge, it
+  // ran off the left of a phone's.
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    if (!open || !panel.current) return;
+    const margin = 8;
+    const left = panel.current.getBoundingClientRect().left - shift;
+    setShift(left < margin ? margin - left : 0);
+    // Measured once per opening; shift is what it is measured against, not why to measure again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,9 +70,11 @@ export function Menu({
       </button>
       {open ? (
         <div
+          ref={panel}
           role="dialog"
           aria-label={label}
-          className="raised absolute top-full right-0 z-40 mt-1.5 w-[min(24rem,calc(100vw-1rem))] rounded-lg border border-line bg-bg"
+          style={shift ? { transform: `translateX(${shift}px)` } : undefined}
+          className={`raised absolute top-full right-0 z-40 mt-1.5 ${width} rounded-lg border border-line bg-bg`}
         >
           {children(() => setOpen(false))}
         </div>

@@ -67,26 +67,26 @@ export function Tokens() {
   return (
     <Panel title="API tokens" state={tokens} dummy={<DummyRows count={2} />}>
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-start gap-3">
           <p className="max-w-3xl flex-1 text-sm text-muted">
-            Tokens for scripts and agents to use the{" "}
-            <code className="font-mono text-xs">/api/v1</code> API, documented
-            at{" "}
+            Tokens for scripts and agents. A token acts as you. API reference:{" "}
             <a
               href="/api/v1/openapi.json"
               target="_blank"
               rel="noreferrer"
-              className="font-mono text-xs underline-offset-2 hover:text-fg hover:underline"
+              className="font-mono text-xs whitespace-nowrap underline-offset-2 hover:text-fg hover:underline"
             >
               /api/v1/openapi.json
             </a>
-            . A token acts as you. For a temporary token for an agent, use Agent
-            access at the top of the page.
+            . For a temporary token for an agent, use Agent access at the top of
+            the page.
           </p>
-          {/* At the right edge, over the list's: not after the sentence, whose width stops short. */}
-          <div className="ml-auto flex gap-2">
-            <Button onClick={() => setCreating(true)}>New token…</Button>
-          </div>
+          <Button
+            className="ml-auto shrink-0"
+            onClick={() => setCreating(true)}
+          >
+            New token
+          </Button>
         </div>
         {list.length ? (
           <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-bg">
@@ -136,7 +136,7 @@ function TokenRow({ token: t }: { token: Token }) {
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-(--h-padding) py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-medium break-all">{t.name}</span>
           <span className="rounded bg-fill px-1.5 py-0.5 text-xs">
@@ -171,7 +171,12 @@ function TokenRow({ token: t }: { token: Token }) {
         </p>
         {error ? <p className="text-sm text-accent">{error}</p> : null}
       </div>
-      <Button variant="danger" onClick={ask} disabled={revoke.isPending}>
+      <Button
+        variant="danger"
+        className="ml-auto"
+        onClick={ask}
+        disabled={revoke.isPending}
+      >
         Revoke…
       </Button>
     </li>

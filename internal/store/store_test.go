@@ -416,9 +416,11 @@ func TestConnectingAnAccountAgainTakesUpWhereItWas(t *testing.T) {
 	ctx := context.Background()
 	u, a, m := account(t, st)
 	p := must(st.CreatePost(ctx, u.ID, PostInput{AccountID: a.ID, Kind: "post", Status: StatusDraft, Media: []MediaRef{{ID: m.ID}}}))
-	must(st.Disconnect(ctx, u.ID, a.ID))
-	if got := must(st.Account(ctx, a.ID)); got.State(st.Now()) != AccountDisconnected {
-		t.Fatalf("a disconnected account is %s", got.State(st.Now()))
+	if err := st.SetProblem(ctx, a.ID, "Error validating access token"); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(st.Account(ctx, a.ID)); got.State(st.Now()) != AccountBroken {
+		t.Fatalf("an account whose token is dead is %s", got.State(st.Now()))
 	}
 	again := must(st.Connect(ctx, Account{UserID: u.ID, Platform: PlatformInstagram, ExternalID: "1789", Username: "studio.new", AccessToken: "new"}))
 	if again.ID != a.ID || again.Username != "studio.new" || again.State(st.Now()) != AccountConnected {

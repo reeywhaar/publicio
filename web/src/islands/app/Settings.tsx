@@ -74,7 +74,7 @@ function ProxyPanel() {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setEditing(true)}>
-            {configured ? "Edit…" : "Set up…"}
+            {configured ? "Edit" : "Set up"}
           </Button>
           {configured ? (
             <Button
@@ -143,11 +143,11 @@ function RelayPanel() {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setEditing(true)}>
-            {configured ? "Edit…" : "Set up…"}
+            {configured ? "Edit" : "Set up"}
           </Button>
           {configured ? (
             <>
-              <Button onClick={() => setTesting(true)}>Send a test…</Button>
+              <Button onClick={() => setTesting(true)}>Send a test</Button>
               <Button
                 variant="link"
                 onClick={async () => {

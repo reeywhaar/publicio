@@ -25,7 +25,6 @@ vi.mock("@app/api/actions", () => ({
   getAuthMe: () =>
     Promise.resolve({ instagram: true, publicUrl: "https://p.example" }),
   postAccountsCheck: (id: number) => postAccountsCheck(id),
-  postAccountsDisconnect: () => Promise.resolve(),
   deleteAccountsById: () => Promise.resolve(),
 }));
 

@@ -100,7 +100,7 @@ The same as `/api/v1`'s, as plain JSON, with the session.
 `GET /api/platforms` — `{platforms: [{id, name, configured, kinds, limits}]}`.
 `GET /api/accounts` — `{accounts: [{id, platform, username, name, picture, state, problem,
 tokenExpires, connected, connectedBy}]}`. `GET /api/accounts/{id}` — `{account}`, with `posts`.
-`POST /api/accounts/{id}/disconnect` forgets its token; `DELETE /api/accounts/{id}` deletes it and
+`DELETE /api/accounts/{id}` deletes it and
 every post of it. `POST /api/accounts/{id}/check` tries everything publishing to it takes but
 publishing, up to half a minute: `{ok, steps: [{name, ok, said}]}`, each step taken up to the
 first that failed — the token reaches the account, it may publish, and Instagram fetched a test

@@ -317,7 +317,7 @@ describe("the post editor", () => {
     );
     const tag = await screen.findByRole("link", { name: "launch" });
     expect(tag.getAttribute("href")).toBe("/published?tag=launch");
-    fireEvent.click(screen.getByRole("button", { name: "Change tags…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change tags" }));
     const field = await screen.findByLabelText("Tags");
     expect((field as HTMLInputElement).value).toBe("launch");
     fireEvent.change(field, { target: { value: "launch, X Twin" } });

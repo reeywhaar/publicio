@@ -40,69 +40,75 @@ export function until(at: number, now = Date.now() / 1000): string {
   return `in ${span(d).split(" ")[0]}`;
 }
 
-const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+export const two = (n: number) => String(n).padStart(2, "0");
 
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-});
-
-/** A moment in full: "Dec 9, 2026, 10:42". */
-export function dateTime(at: number): string {
-  return dateTimeFormat.format(new Date(at * 1000));
+/** A day as written everywhere here: "2026-12-11". */
+export function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-/** A time of day: "10:42". */
+/** A time of day, 24-hour: "15:00". */
+function hhmm(d: Date): string {
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** A moment in full, in this browser's time zone: "2026-12-11 15:00". */
+export function dateTime(at: number): string {
+  const d = new Date(at * 1000);
+  return `${isoDay(d)} ${hhmm(d)}`;
+}
+
+/** A time of day: "15:00". */
 export function clock(at: number): string {
-  return timeFormat.format(new Date(at * 1000));
+  return hhmm(new Date(at * 1000));
 }
 
 /**
- * When, as somebody planning a week says it: "today, 10:42", "tomorrow, 09:00", "Fri, Dec 11,
- * 18:30", and the year only when it is not this one.
+ * When, near enough to say by the day's name: "today, 15:00", "tomorrow, 09:00",
+ * "yesterday, 18:30", and otherwise in full: "2026-12-14 09:00".
  */
 export function when(at: number, now = new Date()): string {
   const d = new Date(at * 1000);
   const days = Math.round(
     (startOfDay(d).getTime() - startOfDay(now).getTime()) / 86_400_000,
   );
-  const time = timeFormat.format(d);
-  if (days === 0) return `today, ${time}`;
-  if (days === 1) return `tomorrow, ${time}`;
-  if (days === -1) return `yesterday, ${time}`;
-  if (d.getFullYear() !== now.getFullYear()) return dateTimeFormat.format(d);
-  return `${dayFormat.format(d)}, ${time}`;
+  if (days === 0) return `today, ${hhmm(d)}`;
+  if (days === 1) return `tomorrow, ${hhmm(d)}`;
+  if (days === -1) return `yesterday, ${hhmm(d)}`;
+  return dateTime(at);
 }
 
 function startOfDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
-export const two = (n: number) => String(n).padStart(2, "0");
-
-/** A moment as a datetime-local field holds it, in the browser's zone: "2026-12-09T10:42". */
+/** A moment as the date-time field holds it, in this browser's zone: "2026-12-09 10:42". */
 export function toLocalInput(at: number): string {
-  const d = new Date(at * 1000);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+  return dateTime(at);
 }
 
-/** What a datetime-local field holds, as a moment; null for nothing, or nothing it can read. */
+const typed = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})\s*$/;
+
+/**
+ * What the date-time field holds, as a moment: YYYY-MM-DD HH:MM, 24-hour, in this browser's
+ * zone; null for anything else. Read by hand rather than by Date, which browsers parse
+ * differently.
+ */
 export function fromLocalInput(value: string): number | null {
-  if (!value) return null;
-  const at = new Date(value).getTime();
-  return Number.isNaN(at) ? null : Math.floor(at / 1000);
+  const m = typed.exec(value);
+  if (!m) return null;
+  const [y, mo, d, h, mi] = m.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59) return null;
+  const at = new Date(y, mo - 1, d, h, mi);
+  // 2026-02-31 is no day, and Date would roll it over into March.
+  if (at.getMonth() !== mo - 1 || at.getDate() !== d) return null;
+  return Math.floor(at.getTime() / 1000);
 }
 
 const counts = new Intl.NumberFormat();

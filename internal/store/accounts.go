@@ -22,7 +22,8 @@ type Account struct {
 	Username   string
 	Name       string
 	PictureURL string
-	// AccessToken is "" once the account is disconnected. It never leaves this process. One token
+	// AccessToken never leaves this process; "" only in an account disconnected when that was
+	// still something to do, which needs connecting again. One token
 	// may be several accounts', shared in one sign-in.
 	AccessToken string
 	// TokenExpiresAt is zero for a token that does not run out.
@@ -38,18 +39,15 @@ type Account struct {
 
 // Account states, worked out rather than kept.
 const (
-	AccountConnected    = "connected"
-	AccountExpired      = "expired"
-	AccountBroken       = "broken"
-	AccountDisconnected = "disconnected"
+	AccountConnected = "connected"
+	AccountExpired   = "expired"
+	AccountBroken    = "broken"
 )
 
 // State is whether it can be posted to now, and if not, why not.
 func (a Account) State(now time.Time) string {
 	switch {
-	case a.AccessToken == "":
-		return AccountDisconnected
-	case a.Problem != "":
+	case a.AccessToken == "", a.Problem != "":
 		return AccountBroken
 	case !a.TokenExpiresAt.IsZero() && !now.Before(a.TokenExpiresAt):
 		return AccountExpired
@@ -176,21 +174,6 @@ func (s *Store) SetProblem(ctx context.Context, id int64, problem string) error 
 func (s *Store) Warned(ctx context.Context, id int64) error {
 	_, err := s.writer.ExecContext(ctx, `UPDATE accounts SET warned_at = ? WHERE id = ?`, unix(s.Now()), id)
 	return err
-}
-
-// Disconnect forgets one of a user's accounts' token. The account and its posts stay, and
-// connecting it again takes up where they were.
-func (s *Store) Disconnect(ctx context.Context, userID, id int64) (Account, error) {
-	a, err := s.AccountOf(ctx, userID, id)
-	if err != nil {
-		return Account{}, err
-	}
-	_, err = s.writer.ExecContext(ctx,
-		`UPDATE accounts SET access_token = '', token_expires_at = 0, problem = '', warned_at = 0 WHERE id = ?`, id)
-	if err != nil {
-		return Account{}, fmt.Errorf("disconnect an account: %w", err)
-	}
-	return a, nil
 }
 
 // RemoveAccount deletes one of a user's accounts and every post of it. Not while one is being
