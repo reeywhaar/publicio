@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -38,6 +38,28 @@ describe("a date and time", () => {
     expect(document.querySelector("output")?.textContent).toBe(
       "2030-01-20 21:30",
     );
+  });
+
+  it("shuts the calendar on Escape, and on a press anywhere else", () => {
+    render(<Harness start="2030-01-15 21:30" />);
+    const pick = screen.getByRole("button", { name: "Pick a day" });
+    fireEvent.click(pick);
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      document.dispatchEvent(escape);
+    });
+    // Taken, so a dialog the field is in stays open.
+    expect(escape.defaultPrevented).toBe(true);
+    expect(screen.queryByText("January 2030")).toBeNull();
+
+    fireEvent.click(pick);
+    expect(screen.getByText("January 2030")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByText("January 2030")).toBeNull();
   });
 
   it("offers no day before today", () => {

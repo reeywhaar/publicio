@@ -1,4 +1,10 @@
-import { useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 
 import { CalendarIcon } from "@app/components/icons/Icon";
 import { TextField } from "@app/components/TextField";
@@ -76,6 +82,64 @@ export function DateTimeField({
   onChange: (value: string) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  const field = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // Where the calendar is, over the page: fixed, as the editor's body scrolls and would clip one
+  // hung from the field. Below the field, or above it where there is more room there.
+  const [spot, setSpot] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!picking) {
+      setSpot(null);
+      return;
+    }
+    const place = () => {
+      const r = field.current?.getBoundingClientRect();
+      const p = panel.current;
+      if (!r || !p) return;
+      const gap = 4;
+      const margin = 8;
+      const below = window.innerHeight - r.bottom;
+      const top =
+        below >= p.offsetHeight + gap + margin || below >= r.top
+          ? r.bottom + gap
+          : r.top - p.offsetHeight - gap;
+      const left = Math.max(
+        margin,
+        Math.min(r.left, window.innerWidth - p.offsetWidth - margin),
+      );
+      setSpot({ top, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    // Capturing: the editor's body scrolls, not the window.
+    document.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", place, true);
+    };
+  }, [picking]);
+  useEffect(() => {
+    if (!picking) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!field.current?.contains(t) && !panel.current?.contains(t)) {
+        setPicking(false);
+      }
+    };
+    // Escape shuts the calendar, and only that: not the editor it is in as well.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPicking(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [picking]);
   const valid = fromLocalInput(value) !== null;
   const time = /\d{1,2}:\d{2}\s*$/.exec(value)?.[0].trim() ?? "09:00";
   // Up and down step the part the cursor is in, and leave it selected; with Shift, by ten.
@@ -93,7 +157,7 @@ export function DateTimeField({
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
+      <div ref={field} className="flex items-center gap-1">
         <TextField
           aria-label={label}
           aria-invalid={!valid}
@@ -120,13 +184,24 @@ export function DateTimeField({
         <p className="text-xs text-accent">Use YYYY-MM-DD HH:MM, 24-hour.</p>
       )}
       {picking ? (
-        <Calendar
-          day={value.slice(0, 10)}
-          onPick={(day) => {
-            onChange(`${day} ${time.padStart(5, "0")}`);
-            setPicking(false);
-          }}
-        />
+        <div
+          ref={panel}
+          className="fixed z-50"
+          // Measured before it is shown: unplaced, it is laid out where it would be, unseen.
+          style={
+            spot
+              ? { top: spot.top, left: spot.left }
+              : { top: 0, left: 0, visibility: "hidden" }
+          }
+        >
+          <Calendar
+            day={value.slice(0, 10)}
+            onPick={(day) => {
+              onChange(`${day} ${time.padStart(5, "0")}`);
+              setPicking(false);
+            }}
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -161,7 +236,7 @@ function Calendar({
     setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
 
   return (
-    <div className="w-64 rounded-md border border-line bg-bg p-2 text-sm">
+    <div className="raised w-64 rounded-lg border border-line bg-bg p-2 text-sm">
       <div className="mb-1 flex items-center justify-between">
         <button
           type="button"
